@@ -1,0 +1,10 @@
+**/secrets.h
+.env
+.env.*
+!.env.example
+build/
+*.hex
+*.elf
+*.bin
+.DS_Store
+Thumbs.db
