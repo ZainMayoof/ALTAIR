@@ -7,7 +7,7 @@ from pathlib import Path
 from .config import load_config
 
 RUN_STAGES = ["ingest", "qc", "flight", "environment", "link", "images", "surfaces",
-              "scales"]
+              "scales", "twin-descent"]
 SATELLITE_STAGES = ["satellite", "classify", "change"]
 FINISH_STAGES = ["scorecard", "export", "all"]
 TOOLS = ["record", "label", "gcp", "lens", "blur-threshold"]
@@ -84,6 +84,15 @@ def run_satellite_stage(stage, config, refresh):
         show(run_analysis(config, refresh=refresh))
 
 
+def twin_without_run(config):
+    from .twin.descent import run_descent_twin
+    result, files = run_descent_twin(config)
+    show(files)
+    if result.get("needs"):
+        print("fill in for real predictions: " + ", ".join(result["needs"]))
+    return result
+
+
 def finish(args, config):
     """Per-run stages, scorecard and export. With no --run, every run."""
     from .export import run_export
@@ -100,10 +109,11 @@ def finish(args, config):
         card, more = run_scorecard(results, config)
         print(f"{run_id}: {len(results['table'])} rows from {results['info']['source']}")
         show(files + more)
+    twin = twin_without_run(config) if not runs else None
     if card is None:
         card, _ = run_scorecard(results, config)
     if args.stage in ("export", "all"):
-        print(f"  wrote {run_export(results, card, config)}"
+        print(f"  wrote {run_export(results, card, config, twin)}"
               + (f" (run {results['run_id']})" if results else " (satellite only)"))
     print(card[["id", "status", "measured"]].to_string(index=False))
 
@@ -120,6 +130,9 @@ def main(argv=None):
         elif args.stage in FINISH_STAGES:
             finish(args, config)
         else:
+            if not args.run and args.stage == "twin-descent":
+                twin_without_run(config)  # a prediction table needs no flight
+                return 0
             if not args.run:
                 p.error(f"stage '{args.stage}' needs --run <run_id>")
             from .pipeline import run_pipeline

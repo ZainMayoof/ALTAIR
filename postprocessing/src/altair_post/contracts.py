@@ -30,6 +30,19 @@ CSV_COLUMNS = {
     "accuracy.csv": ["epoch", "method", "class", "precision", "recall", "f1", "support",
                      "overall_accuracy", "kappa", "reference"],
     "scales/fractions.csv": ["patch_id", "resolution_m", "source", "class", "fraction"],
+    "twin_candidates.csv": ["mass_kg", "mass_source", "drag_option", "drag_source",
+                            "area_reference", "cd", "area_m2", "drag_area_m2",
+                            "terminal_speed_ms", "height_m", "height_source", "fall_time_s",
+                            "mean_speed_ms", "images_at_target_rate"],
+    "twin_flight.csv": ["t_s", "height_m", "model_height_m", "height_residual_m", "speed_ms",
+                        "model_speed_ms", "speed_residual_ms", "flagged"],
+    "twin_whatif.csv": ["mass_kg", "drag_area_m2", "terminal_speed_ms", "fall_time_s",
+                        "images_at_target_rate", "height_m"],
+    "twin_curves.csv": ["mass_kg", "drag_area_m2", "t_s", "height_m", "speed_ms"],
+    "twin_anchors.csv": ["anchor", "quantity", "measured", "twin", "difference", "unit",
+                         "status", "note"],
+    "twin_landing_points.csv": ["east_m", "north_m", "height_m"],
+    "twin_landing_summary.csv": ["quantity", "value", "unit", "note"],
 }
 
 JSON_KEYS = {
@@ -37,6 +50,8 @@ JSON_KEYS = {
     "flight.json": ["run_id", "kind", "flight_detected", "detection_method", "start_utc",
                     "end_utc", "release_utc", "landing_utc", "release_height_m",
                     "descent_rate_ms", "packets_received", "packet_delivery", "notes"],
+    "twin_state.json": ["schema", "run_id", "built_utc", "status", "status_text", "descent",
+                        "landing", "limits", "can_claim", "cannot_claim", "needs"],
 }
 IMAGE_KEYS = ["file", "thumb", "class_overlay", "time_utc", "time_source", "time_uncertainty_s",
               "height_m", "height_uncertainty_m", "kept", "reject_reason", "thumbnail_received"]

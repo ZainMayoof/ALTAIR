@@ -314,7 +314,20 @@ def validate(folder):
             raise ValueError(f"{path.name}: contains an email address")
 
 
-def run_export(results, scorecard, config):
+def twin_files(out, twin):
+    """Descent twin files for the dashboard. Only what the twin produced is written."""
+    if not twin or not twin.get("enabled"):
+        return
+    for name, value in twin["exports"].items():
+        if value is None:
+            continue
+        if name.endswith(".json"):
+            out.json(name, value)
+        else:
+            out.csv(name, value)
+
+
+def run_export(results, scorecard, config, twin=None):
     target = config["paths"]["dashboard"]
     temporary = target.with_name(target.name + ".new")
     shutil.rmtree(temporary, ignore_errors=True)
@@ -323,6 +336,7 @@ def run_export(results, scorecard, config):
     study_area(out, config)
     satellite(out, config, inputs)
     out.csv("scorecard.csv", scorecard)
+    twin_files(out, twin or results.get("twin_descent"))
     run_id, kind = None, "real"
     if "info" in results:
         info = results["info"]

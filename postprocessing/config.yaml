@@ -121,7 +121,7 @@ analysis:
     transect_max_m: 3000
 crs: EPSG:32639               # UTM 39N
 release_height_m: null        # unknown
-tower: {lat: null, lon: null} # unknown
+tower: {lat: 26.24717, lon: 50.58178, height_m: 201}  # Four Seasons Bahrain Bay; lat/lon is the AOI centre, confirm on site
 camera:
   hfov_deg: null              # measure; do not assume silently
   pointing: down              # down | side
@@ -180,7 +180,6 @@ flight:
 
 requirements:
   pdr_descent_ms: [5.0, 11.0]
-  mcr_parachute_estimate_ms: 3.83
   images_per_s: 2.0
   metadata_share: 0.95
   thermal_frames: 5
@@ -247,3 +246,59 @@ dashboard_picture:            # real satellite photo on the dashboard's first pa
 scales:
   resolutions_m: [0.5, 1, 3, 10, 30]
   min_coverage: 0.9           # share of a satellite pixel the photo must cover
+
+twin:                         # digital twin: calibrated scenario models, not live simulations
+  enabled: true
+  descent:
+    # Unknown values stay null until the team measures them. With them null the
+    # twin only shows examples built from numbers seen in team documents.
+    # Values below are from CDR v1.3.1 (the source of truth). They are design values, not
+    # measurements: weigh the flight CanSat with its parachute fitted and replace them.
+    mass_kg: 0.53                  # CDR s8 calc table: total descending mass, CanSat + parachute
+    mass_kg_candidates: [0.50]     # CDR s8/s9 design mass (s18 frozen identifier)
+    mass_budget_kg: 0.315          # CDR s5 budget, excludes the parachute, +- 0.025: not a descending mass
+    canopy_diameter_m: 0.764       # CDR s9: 2 * 1.20 / pi, hemispherical, projected
+    canopy_area_m2: null           # alternative to the diameter
+    area_reference: projected      # projected | flat: Cd only has meaning with this
+    drag_coefficient: 0.75         # CDR s8/s9, assumed, not measured
+    canopy_flat_diameter_m: 1.20   # CDR s17/s18
+    canopy_alternatives:           # other values quoted by the CDR, also tried and reported
+      - {name: "CDR s18 stated projected diameter 0.70 m", diameter_m: 0.70, area_reference: projected}
+    drag_examples:                 # drag areas quoted in team documents, shown as examples only
+      - {name: "CDR: Cd 0.75 on the 0.696 m projected diameter", cd: 0.75, diameter_m: 0.696, area_reference: projected}
+      - {name: "MCR value Cd 1.5 on the CDR 0.696 m projected diameter", cd: 1.5, diameter_m: 0.696, area_reference: projected}
+      - {name: "PDR 0.84 m canopy with the CDR Cd 0.75", cd: 0.75, diameter_m: 0.84, area_reference: not stated}
+      - {name: "Parachute session: Cd 0.8 on 1.20 m flat cloth", cd: 0.8, diameter_m: 1.20, area_reference: flat}
+    example_heights_m: [50, 100, 150, 200]   # used only while release_height_m is null
+    air_density_kgm3: 1.225        # CDR s8 value; a run's own pressure and temperature replace it. (about 1013 hPa, 24 C); a run's own pressure and temperature replace it
+    gravity_ms2: 9.81
+    residual_flag_ms: 1.5          # descent rate differing from the twin by more than this is flagged
+    max_flagged_share: 0.25        # assumption: more flagged speed samples than this means the model is not supported
+    max_rmse_m: 3.0                # assumption: height residual above this (pressure height is noisy) is not supported
+    max_speed_uncertainty_share: 0.25   # assumption: a 95% range wider than this share of the speed is not supported
+    plot_margin_s: 10              # seconds of flight data shown before release and after landing
+    curve_step_s: 1.0              # time step of the what-if curves
+    whatif:                        # the dashboard slider only picks from this grid
+      drag_area_m2: [0.10, 1.00, 0.05]
+    min_fit_points: 4              # two parameters are fitted: fewer points than this is not fitted
+    min_height_m: 1.0              # readings at or below this height are the landing, not the fall
+    release_shift_s: 1.0           # the release time is only known to about one packet
+    image_width_px: 320            # CDR s23 bench test frame 320x240; for pixel size on the ground; needs camera.hfov_deg too
+    reference_speeds:              # documents to compare with; they disagree
+      - {key: cdr_target, range_ms: [5.0, 7.37], source: "CDR slide 8, selected team target"}
+      - {key: mcr_estimate, speed_ms: 3.83, source: "MCR parachute estimate, out of date"}
+  landing:                      # milestone 2: needs the POWER files, a tower position and a release height
+    samples: 5000
+    seed: 3
+    event_date: null               # drop day, e.g. "2026-12-12", set when confirmed
+    days_either_side: 7
+    wind_window_local: ["08:00", "16:00"]
+    wind_reference_height_m: 10
+    shear_exponent: [0.10, 0.30]   # assumption, power-law wind increase with height, sampled
+    turbulence_sigma: 0.25         # assumption, lognormal spread on wind speed
+    ellipse_share: 0.95
+    tower_radii_m: [100, 200, 300]
+    power_files: "*.csv"
+    drift_percentiles: [50, 95]
+  coast:
+    enabled: false                 # milestone 3: Landsat surface temperature, Aug to Oct only

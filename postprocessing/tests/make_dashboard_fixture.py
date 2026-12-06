@@ -26,7 +26,27 @@ def classes(split, size=60):
     return image
 
 
-def make_fixture(folder):
+def twin_export(folder, kind):
+    """Descent twin files from the real code on SYNTHETIC data: kind 'fit' or 'short'."""
+    import tempfile
+    from altair_post.config import load_config
+    from altair_post.pipeline import run_pipeline
+    from synthetic import synthetic_dynamic_drop
+    root = Path(tempfile.mkdtemp())
+    config = load_config(Path(__file__).resolve().parents[1] / "config.yaml")
+    config["paths"] = {name: root / name for name in config["paths"]}
+    config["paths"]["runs"].mkdir()
+    options = ({"release_height_m": 150.0, "terminal_speed_ms": 6.5} if kind == "fit"
+               else {"release_height_m": 20.0, "terminal_speed_ms": 12.0, "interval_s": 2.0})
+    table, _ = synthetic_dynamic_drop(**options)
+    run = config["paths"]["runs"] / "SYNTHETIC"
+    run.mkdir()
+    table.to_csv(run / "telemetry.csv", index=False)
+    results, _ = run_pipeline("SYNTHETIC", config)
+    return results["twin_descent"]
+
+
+def make_fixture(folder, twin="fit"):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     out = Builder(folder)
@@ -113,6 +133,9 @@ def make_fixture(folder):
         [{"patch_id": "p1", "resolution_m": size, "source": source, "class": n, "fraction": 0.2}
          for source, size in [("cansat", 0.5), ("sentinel2", 10), ("landsat", 30)]
          for n in C.CLASS_IDS]))
+    if twin:
+        from altair_post.export import twin_files
+        twin_files(out, twin_export(folder, twin))
     out.json("manifest.json", {"schema_version": C.SCHEMA_VERSION,
                                "built_at": "2000-01-01T00:00:00Z", "git_commit": "synthetic",
                                "data_kind": "synthetic", "run_id": "SYNTHETIC",

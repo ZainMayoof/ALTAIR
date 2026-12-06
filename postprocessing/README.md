@@ -175,11 +175,51 @@ like `IMG_ms81234.jpg`). Without one, the image has no height. Nothing is guesse
 | `environment`, `link` | sensor baselines, NASA POWER context, packets, thumbnails |
 | `images` | capture time, height, blur and exposure screening, contact sheet |
 | `surfaces`, `scales` | image classes, CanSat against satellite |
+| `twin-descent` | digital twin of the fall: predicted speed and time, fit to a real drop |
 | `satellite` | download and screen satellite scenes |
 | `classify`, `change` | land classes, epochs, change, shorelines, control areas |
 | `scorecard`, `export`, `all` | success criteria and `outputs/dashboard/` |
 
 Stages that work on a run need `--run <run_id>`.
+
+## Digital twin
+
+The idea is a calibrated scenario model of our drop and of the coast, matched to
+real measurements. It is **not** a live simulation, and it never claims that
+reclamation caused heating. Settings are in the `twin:` block of `config.yaml`.
+
+### Descent twin (`twin-descent`)
+
+```bash
+python -m altair_post twin-descent                 # prediction table, no flight needed
+python -m altair_post twin-descent --run <run_id>  # also fits the measured drop
+```
+
+It models a fall from rest under quadratic drag with the canopy open at release,
+in still air. Mass, canopy size and drag coefficient are **not measured yet**, so
+with those left `null` it shows a table for the masses seen in team documents,
+combined with drag areas also quoted in team documents. These are examples, not
+predictions. Release height is `null` too, so the table uses 50, 100, 150 and 200 m,
+labelled as examples.
+
+With a detected drop it fits the release height and the terminal speed (two
+parameters only, because a drop gives 10 to 30 height readings), reports the
+uncertainty and how much moving the release time by one packet changes it, and
+lists the drag area each candidate mass would need. A Cd is quoted only when the
+mass, canopy area, `area_reference` (projected or flat) and `drag_coefficient` are
+set. The measured descent rate is also compared with each candidate prediction and
+flagged above `twin.descent.residual_flag_ms`.
+
+Outputs: `outputs/tables/<run_id or twin>/twin_descent*.csv`, `twin_descent.md`
+(with the limits) and `outputs/figures/.../twin_descent_*.png`.
+
+**To fill in** (the stage prints which are still `null`): `twin.descent.mass_kg`
+(measured with the parachute fitted), the canopy diameter or area, `area_reference`,
+`drag_coefficient`, `release_height_m`, and `camera.hfov_deg` plus
+`twin.descent.image_width_px` for the ground footprint.
+
+The old MCR estimate of 3.83 m/s now sits in `twin.descent.reference_speeds` beside
+the CDR target of 5 to 7.37 m/s; the two documents disagree and both are reported.
 
 ## Things people have to do
 

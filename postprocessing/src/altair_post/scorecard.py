@@ -136,8 +136,10 @@ def satellite_row(config, req):
                "outputs/tables/satellite/change_summary.md", note)
 
 
-def descent_row(results, req):
+def descent_row(results, req, config):
     low, high = req["pdr_descent_ms"]
+    mcr = next(r["speed_ms"] for r in config["twin"]["descent"]["reference_speeds"]
+               if r["key"] == "mcr_estimate")
     title = ("R1", "Descent rate (PDR)", f"{low:g} to {high:g} m/s")
     if "flight" not in results:
         return row(*title, UNKNOWN, reason="no run processed")
@@ -147,7 +149,7 @@ def descent_row(results, req):
     return row(*title, judge(low <= rate["value"] <= high),
                f"{rate['value']:.2f} ± {rate['uncertainty']:.2f} m/s ({rate['n']} samples)",
                f"outputs/tables/{results['run_id']}/flight_summary.md",
-               f"MCR parachute estimate is {req['mcr_parachute_estimate_ms']} m/s, which disagrees")
+               f"MCR parachute estimate is {mcr} m/s, which disagrees")
 
 
 def build(results, config):
@@ -155,7 +157,7 @@ def build(results, config):
     info = results.get("info")
     rows = [*image_rows(results, req), thermal_row(req), environment_row(results, req),
             link_row(results, req, info), classification_row(results, req),
-            satellite_row(config, req), descent_row(results, req)]
+            satellite_row(config, req), descent_row(results, req, config)]
     return pd.DataFrame(rows, columns=CSV_COLUMNS["scorecard.csv"])
 
 

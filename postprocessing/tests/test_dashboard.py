@@ -11,7 +11,8 @@ from streamlit.testing.v1 import AppTest  # noqa: E402
 from conftest import ROOT  # noqa: E402
 from make_dashboard_fixture import make_fixture  # noqa: E402
 
-PAGES = ["views/summary.py", "views/reclamation.py", "views/drop.py", "views/compare.py"]
+PAGES = ["views/summary.py", "views/reclamation.py", "views/drop.py", "views/compare.py",
+         "views/twin.py"]
 
 
 def run(monkeypatch, folder, page):
@@ -26,7 +27,7 @@ def run(monkeypatch, folder, page):
 
 
 def text(app):
-    return " ".join(str(e.value) for kind in (app.markdown, app.error, app.title) for e in kind)
+    return " ".join(str(e.value) for kind in (app.markdown, app.error, app.title, app.success, app.info) for e in kind)
 
 
 @pytest.mark.parametrize("page", PAGES)
@@ -44,7 +45,8 @@ def test_empty_folder(monkeypatch, tmp_path, page):
 
 @pytest.mark.parametrize("page,missing", [
     (PAGES[0], "change_matrix.csv"), (PAGES[1], "area_timeseries.csv"),
-    (PAGES[2], "flight.json"), (PAGES[3], "scales/index.json")])
+    (PAGES[2], "flight.json"), (PAGES[3], "scales/index.json"),
+    (PAGES[4], "twin_flight.csv"), (PAGES[4], "twin_state.json")])
 def test_one_file_missing(monkeypatch, tmp_path, page, missing):
     folder = make_fixture(tmp_path / "part")
     (folder / missing).unlink()
@@ -71,3 +73,20 @@ def test_wrong_schema_version(monkeypatch, tmp_path):
     manifest["schema_version"] = "0.1"
     (folder / "manifest.json").write_text(json.dumps(manifest))
     assert "schema version" in text(run(monkeypatch, folder, PAGES[0]))
+
+
+def test_twin_page_with_supported_fit(monkeypatch, tmp_path):
+    page = text(run(monkeypatch, make_fixture(tmp_path / "fit", "fit"), PAGES[4]))
+    assert "Digital twin of the descent" in page and "What this cannot claim" in page
+    assert "Fit supported" in page and "Model not supported" not in page
+
+
+def test_twin_page_never_shows_unsupported_fit(monkeypatch, tmp_path):
+    app = run(monkeypatch, make_fixture(tmp_path / "short", "short"), PAGES[4])
+    assert "Model not supported by this flight" in text(app)
+    assert "Fit supported" not in text(app)
+
+
+def test_twin_page_without_a_run(monkeypatch, tmp_path):
+    page = text(run(monkeypatch, make_fixture(tmp_path / "none", None), PAGES[4]))
+    assert "Not produced yet" in page

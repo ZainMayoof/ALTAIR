@@ -229,7 +229,8 @@ def requirement_text(rate, config):
         return [f"Descent rate: not measured ({rate['reason']})."]
     value = f"{rate['value']:.2f} ± {rate['uncertainty']:.2f} m/s (95%, {rate['n']} samples)"
     inside = "inside" if low <= rate["value"] <= high else "outside"
-    estimate = req["mcr_parachute_estimate_ms"]
+    estimate = next(r["speed_ms"] for r in config["twin"]["descent"]["reference_speeds"]
+                    if r["key"] == "mcr_estimate")
     return [f"Descent rate: {value}.",
             f"PDR requirement {low} to {high} m/s: measured value is {inside}.",
             f"MCR parachute estimate {estimate} m/s: difference "

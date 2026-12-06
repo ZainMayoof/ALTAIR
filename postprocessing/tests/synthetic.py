@@ -56,3 +56,35 @@ def write_run(runs_dir, run_id="SYNTHETIC-drop", **options):
     table.to_csv(folder / "telemetry.csv", index=False)
     (folder / "SYNTHETIC.json").write_text(json.dumps(truth, indent=2))
     return run_id, truth
+
+
+def synthetic_dynamic_drop(release_height_m=100.0, terminal_speed_ms=7.0, ground_hpa=1015.0,
+                           temp_c=25.0, interval_s=1.0, ground_s=60.0, carry_s=90.0, gravity=9.81):
+    """SYNTHETIC drop that speeds up from rest under quadratic drag (the twin's own model).
+
+    Same table format as synthetic_drop. The fall is generated from the closed form, so a
+    fit must give back terminal_speed_ms.
+    """
+    from altair_post.twin.descent import distance, fall_time
+
+    fall_s = float(fall_time(release_height_m, terminal_speed_ms, gravity))
+    release_t = ground_s + carry_s + 20.0
+    landing_t = release_t + fall_s
+    t = np.arange(0.0, landing_t + ground_s, interval_s)
+    carry = np.interp(t, [0, ground_s, ground_s + carry_s, release_t],
+                      [0, 0, release_height_m, release_height_m])
+    height = np.where(t < release_t, carry,
+                      np.maximum(release_height_m - distance(t - release_t, terminal_speed_ms,
+                                                             gravity), 0.0))
+    pressure = ground_hpa * np.exp(-G * height / (R_D * (temp_c + 273.15)))
+    times = pd.Timestamp("2000-01-01T08:00:00Z") + pd.to_timedelta(t, "s")
+    table = pd.DataFrame({
+        "time": times.strftime("%Y-%m-%dT%H:%M:%S.%f").str[:-3] + "Z",
+        "temperature": temp_c, "humidity": 50.0, "pressure": pressure,
+        "altitude": 44330 * (1 - (pressure / 1013.25) ** 0.1903),
+        "ax": 0.0, "ay": 0.0, "az": 0.0, "gx": 0.0, "gy": 0.0, "gz": 0.0,
+        "latitude": 26.2, "longitude": 50.6, "batteryVoltage": 4.9, "batteryPercent": 98,
+        "rssi": np.nan, "snr": np.nan})
+    truth = {"release_height_m": release_height_m, "terminal_speed_ms": terminal_speed_ms,
+             "release_t_s": release_t, "landing_t_s": landing_t}
+    return table, truth

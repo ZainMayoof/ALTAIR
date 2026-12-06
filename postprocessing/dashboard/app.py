@@ -22,6 +22,7 @@ page = st.navigation(
         st.Page("views/summary.py", title="Summary", default=True),
         st.Page("views/reclamation.py", title="Reclamation"),
         st.Page("views/drop.py", title="The drop"),
+        st.Page("views/twin.py", title="Digital twin"),
         st.Page("views/compare.py", title="CanSat and satellite"),
     ],
     position="top",
