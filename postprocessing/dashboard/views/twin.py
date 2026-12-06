@@ -102,6 +102,42 @@ if anchors is not None and len(anchors):
                      ui.escape(a["status"]), ui.escape("" if pd.isna(a["note"]) else a["note"])])
     ui.table(["Check", "Measured", "Twin", "Status", "Note"], rows)
 
+# ------------------------------------------------------------- where it lands
+st.header("Where it could land")
+landing = state.get("landing")
+if not landing or landing["status"] != "ok":
+    reason = (landing or {}).get("reason") or "the landing twin was not run"
+    st.write("Not produced: " + ui.escape(reason))
+else:
+    summary, cloud = data.get("twin_landing_summary.csv"), data.get("twin_landing_points.csv")
+    st.write(f"Wind drift during the fall, from {landing['hours_used']:,} NASA POWER hours "
+             f"({landing['years'][0]} to {landing['years'][1]} Decembers, local "
+             f"{landing['window_local'][0]} to {landing['window_local'][1]}), "
+             f"{landing['samples']:,} samples. Typical December wind, not a forecast.")
+    if landing["example_heights"]:
+        ui.note("Release height is not set, so these are example heights, not a plan. "
+                + ui.escape(landing["shares_reason"] or ""))
+    option = st.selectbox("Parachute", landing["options"])
+    chosen = cloud[cloud["option"] == option]
+    height = st.select_slider("Release height, m", options=sorted(chosen["height_m"].unique()),
+                              value=sorted(chosen["height_m"].unique())[-1])
+    dots = chosen[chosen["height_m"] == height]
+    scatter = alt.Chart(dots).mark_circle(size=12, opacity=0.35, color=ui.BLUE).encode(
+        x=alt.X("east_m:Q", title="East of the release point, m"),
+        y=alt.Y("north_m:Q", title="North of the release point, m"),
+        tooltip=["east_m", "north_m"]).properties(height=380)
+    ui.show_chart(scatter)
+    rows = summary[(summary["option"] == option) & (summary["height_m"] == height)]
+    ui.table(["Quantity", "Value", "Unit"],
+             [[ui.escape(r.quantity), ui.escape(f"{r.value:.2f}" if isinstance(r.value, float) else str(r.value)),
+               ui.escape("" if pd.isna(r.unit) else r.unit)] for r in rows.itertuples()])
+    wind = summary[summary["option"] == "wind data"]
+    for r in wind.itertuples():
+        if "shear" in r.quantity:
+            ui.note(ui.escape(f"Data check: {r.quantity} is {r.value}. {r.note}."))
+    for line in landing["limits"]:
+        ui.note(ui.escape(line))
+
 # ---------------------------------------------------------------- what if
 st.header("What if")
 st.write("Prediction, not measured. Pick a mass and a drag area and the model shows how that "

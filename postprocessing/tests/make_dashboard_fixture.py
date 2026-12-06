@@ -31,11 +31,12 @@ def twin_export(folder, kind):
     import tempfile
     from altair_post.config import load_config
     from altair_post.pipeline import run_pipeline
-    from synthetic import synthetic_dynamic_drop
+    from synthetic import synthetic_dynamic_drop, write_synthetic_power
     root = Path(tempfile.mkdtemp())
     config = load_config(Path(__file__).resolve().parents[1] / "config.yaml")
     config["paths"] = {name: root / name for name in config["paths"]}
     config["paths"]["runs"].mkdir()
+    write_synthetic_power(config["paths"]["power"], speed_ms=5.0, from_deg=250.0)
     options = ({"release_height_m": 150.0, "terminal_speed_ms": 6.5} if kind == "fit"
                else {"release_height_m": 20.0, "terminal_speed_ms": 12.0, "interval_s": 2.0})
     table, _ = synthetic_dynamic_drop(**options)

@@ -41,8 +41,9 @@ CSV_COLUMNS = {
     "twin_curves.csv": ["mass_kg", "drag_area_m2", "t_s", "height_m", "speed_ms"],
     "twin_anchors.csv": ["anchor", "quantity", "measured", "twin", "difference", "unit",
                          "status", "note"],
-    "twin_landing_points.csv": ["east_m", "north_m", "height_m"],
-    "twin_landing_summary.csv": ["quantity", "value", "unit", "note"],
+    "twin_landing_points.csv": ["option", "height_m", "east_m", "north_m"],
+    "twin_landing_summary.csv": ["option", "height_m", "height_source", "quantity", "value",
+                                 "unit", "note"],
 }
 
 JSON_KEYS = {

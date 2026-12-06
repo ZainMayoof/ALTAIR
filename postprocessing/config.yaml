@@ -287,7 +287,7 @@ twin:                         # digital twin: calibrated scenario models, not li
     reference_speeds:              # documents to compare with; they disagree
       - {key: cdr_target, range_ms: [5.0, 7.37], source: "CDR slide 8, selected team target"}
       - {key: mcr_estimate, speed_ms: 3.83, source: "MCR parachute estimate, out of date"}
-  landing:                      # milestone 2: needs the POWER files, a tower position and a release height
+  landing:                      # needs the POWER files; shares of the tower also need release_height_m
     samples: 5000
     seed: 3
     event_date: null               # drop day, e.g. "2026-12-12", set when confirmed
@@ -298,7 +298,9 @@ twin:                         # digital twin: calibrated scenario models, not li
     turbulence_sigma: 0.25         # assumption, lognormal spread on wind speed
     ellipse_share: 0.95
     tower_radii_m: [100, 200, 300]
-    power_files: "*.csv"
+    years: [2016, 2025]            # POWER Decembers used as the wind climatology
+    time_step_s: 0.25              # step of the drift integration
+    points_exported: 1000          # landing points per height written for the dashboard
     drift_percentiles: [50, 95]
   coast:
     enabled: false                 # milestone 3: Landsat surface temperature, Aug to Oct only

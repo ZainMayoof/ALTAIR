@@ -88,3 +88,17 @@ def synthetic_dynamic_drop(release_height_m=100.0, terminal_speed_ms=7.0, ground
     truth = {"release_height_m": release_height_m, "terminal_speed_ms": terminal_speed_ms,
              "release_t_s": release_t, "landing_t_s": landing_t}
     return table, truth
+
+
+def write_synthetic_power(folder, speed_ms=5.0, from_deg=270.0, years=(2016, 2017), speed50_ms=None):
+    """SYNTHETIC NASA POWER style files: every hour of 1 to 31 December has the same wind."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for year in years:
+        rows = ["YEAR,MO,DY,HR,WS10M,WD10M,WS50M,WD50M,T2M,RH2M,QV2M,PS,ALLSKY_SFC_SW_DWN"]
+        rows += [f"{year},12,{day},{hour},{speed_ms},{from_deg},{speed50_ms or speed_ms},{from_deg},"
+                 f"20.0,60.0,10.0,101.3,0.0" for day in range(1, 32) for hour in range(24)]
+        header = ["-BEGIN HEADER-", "SYNTHETIC test file, not NASA POWER data",
+                  f"Dates (month/day/year): 12/01/{year} through 12/31/{year} in UTC",
+                  "Elevation from MERRA-2: Average for 0.5 x 0.625 degree lat/lon region = 2.82 meters",
+                  "-END HEADER-"]
+        (folder / f"SYNTHETIC_power_{year}-12.csv").write_text("\n".join(header + rows) + "\n")

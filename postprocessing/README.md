@@ -218,6 +218,27 @@ Outputs: `outputs/tables/<run_id or twin>/twin_descent*.csv`, `twin_descent.md`
 `drag_coefficient`, `release_height_m`, and `camera.hfov_deg` plus
 `twin.descent.image_width_px` for the ground footprint.
 
+### Landing twin (`twin-landing`)
+
+```bash
+python -m altair_post twin-landing                 # example heights, or release_height_m if set
+python -m altair_post twin-landing --run <run_id>  # also uses the fitted fall speed of a drop
+```
+
+A Monte Carlo of wind drift during the fall. Wind comes from the NASA POWER hourly
+files in `data/raw/power/` (WS10M and WD10M, UTC, Decembers of `twin.landing.years`,
+local daytime window). Wind direction is "from", so the drift goes the other way. Each
+of the 5000 samples draws one real hour, a power-law shear exponent and a lognormal
+gust factor, with a fixed seed. Outputs are the 95th percentile drift, the 95% landing
+ellipse and, once `release_height_m` is set, the share landing within 100, 200 and 300 m
+of the tower. With the height unset it gives example-height drift only.
+
+It reads the typical December wind at 10 m of a 0.5 x 0.625 degree grid cell, not the wind
+on drop day, and it holds the wind direction constant with height. The shear exponent
+range is an assumption; the stage prints the exponent the 10 m and 50 m POWER winds imply
+so the two can be compared. The tower latitude and longitude are the study-area centre and
+are not confirmed on site.
+
 The old MCR estimate of 3.83 m/s now sits in `twin.descent.reference_speeds` beside
 the CDR target of 5 to 7.37 m/s; the two documents disagree and both are reported.
 

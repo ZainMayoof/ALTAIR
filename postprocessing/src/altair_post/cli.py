@@ -7,7 +7,7 @@ from pathlib import Path
 from .config import load_config
 
 RUN_STAGES = ["ingest", "qc", "flight", "environment", "link", "images", "surfaces",
-              "scales", "twin-descent"]
+              "scales", "twin-descent", "twin-landing"]
 SATELLITE_STAGES = ["satellite", "classify", "change"]
 FINISH_STAGES = ["scorecard", "export", "all"]
 TOOLS = ["record", "label", "gcp", "lens", "blur-threshold"]
@@ -84,12 +84,19 @@ def run_satellite_stage(stage, config, refresh):
         show(run_analysis(config, refresh=refresh))
 
 
-def twin_without_run(config):
+def twin_without_run(config, landing=True):
+    from .twin import landing as landing_twin
     from .twin.descent import run_descent_twin
     result, files = run_descent_twin(config)
     show(files)
     if result.get("needs"):
         print("fill in for real predictions: " + ", ".join(result["needs"]))
+    if landing and result.get("enabled"):
+        found, more = landing_twin.run_landing_twin(config, result)
+        landing_twin.attach(result, found)
+        show(more)
+        if found.get("reason"):
+            print(f"landing twin: {found['reason']}")
     return result
 
 
@@ -130,8 +137,8 @@ def main(argv=None):
         elif args.stage in FINISH_STAGES:
             finish(args, config)
         else:
-            if not args.run and args.stage == "twin-descent":
-                twin_without_run(config)  # a prediction table needs no flight
+            if not args.run and args.stage in ("twin-descent", "twin-landing"):
+                twin_without_run(config, landing=args.stage == "twin-landing")  # a prediction table needs no flight
                 return 0
             if not args.run:
                 p.error(f"stage '{args.stage}' needs --run <run_id>")

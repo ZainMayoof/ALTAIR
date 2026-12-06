@@ -1,10 +1,10 @@
 """Run the stages for one run folder, in order."""
 
 from . import environment, flight, georef, images, ingest, link, qc, scales, surfaces
-from .twin import descent
+from .twin import descent, landing
 
 ORDER = ["ingest", "qc", "flight", "environment", "link", "images", "surfaces",
-         "scales", "twin-descent"]
+         "scales", "twin-descent", "twin-landing"]
 
 
 def radio_log(info, config):
@@ -51,6 +51,12 @@ def run_pipeline(run_id, config, until=ORDER[-1]):
     if "twin-descent" in wanted:
         results["twin_descent"], files = descent.run_descent_twin(
             config, run_id, table, results["flight"], info)
+        written += files
+    if "twin-landing" in wanted:
+        landing_result, files = landing.run_landing_twin(config, results["twin_descent"],
+                                                         run_id, info)
+        landing.attach(results["twin_descent"], landing_result)
+        results["twin_landing"] = landing_result
         written += files
     if "images" in wanted:
         written += save_image_index(results, config)
