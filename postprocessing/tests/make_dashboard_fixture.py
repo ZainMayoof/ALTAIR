@@ -120,7 +120,8 @@ def make_fixture(folder, twin="fit"):
                        "class_overlay": f"overlays/s{i}.png",
                        "time_utc": stamp(release + pd.Timedelta(seconds=i)),
                        "time_source": "synthetic", "time_uncertainty_s": 0.5,
-                       "height_m": 90.0 - 7 * i, "height_uncertainty_m": 3.5, "kept": True,
+                       "height_m": 90.0 - 7 * i, "height_uncertainty_m": 3.5, "contrast": 0.2,
+                       "low_contrast": False, "rh_context_pct": None, "kept": True,
                        "reject_reason": None, "thumbnail_received": True})
     out.json("images.json", photos)
     out.json("mosaic/summary.json", {

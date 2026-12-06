@@ -31,28 +31,49 @@ def safe_ratio(a, b):
     return (a - b) / (a + b)
 
 
-def indices(bands):
-    """bands: dict of reflectance arrays."""
+# The classifier learns from these three only. NDWI and VARI are computed for reports and
+# checks, and must not enter features(): the change results have to stay reproducible.
+FEATURE_INDICES = ("mndwi", "ndvi", "ndbi")
+
+
+def indices(bands, vari_min_denominator=0.01):
+    """bands: dict of reflectance arrays (blue, green, red, nir, swir1).
+
+    VARI = (green - red) / (green + red - blue) divides by something that can reach zero over
+    water and shadow: pixels with a denominator below vari_min_denominator are NaN (the value
+    is config.yaml analysis.vari_min_denominator, 0.01 reflectance).
+    """
+    denominator = bands["green"] + bands["red"] - bands["blue"]
+    vari = np.where(np.abs(denominator) >= vari_min_denominator,
+                    (bands["green"] - bands["red"]) / np.where(denominator == 0, 1, denominator),
+                    np.nan)
     return {"mndwi": safe_ratio(bands["green"], bands["swir1"]),
             "ndvi": safe_ratio(bands["nir"], bands["red"]),
-            "ndbi": safe_ratio(bands["swir1"], bands["nir"])}
+            "ndbi": safe_ratio(bands["swir1"], bands["nir"]),
+            "ndwi": safe_ratio(bands["green"], bands["nir"]),    # McFeeters NDWI
+            "vari": vari}
+
+
+def index_water_mask(values, valid, settings):
+    """Per-scene Otsu water mask of any water index. Returns (mask, threshold used)."""
+    low, high = settings["otsu_limits"]
+    found = values[valid & np.isfinite(values)]
+    threshold = threshold_otsu(found) if found.size and np.ptp(found) > 0 else 0.0
+    if not low <= threshold <= high:
+        threshold = 0.0
+    return (values > threshold) & valid, float(threshold)
 
 
 def water_mask(green, swir1, valid, settings):
-    """Per-scene Otsu water mask. Returns (mask, threshold used)."""
-    mndwi = safe_ratio(green, swir1)
-    low, high = settings["otsu_limits"]
-    values = mndwi[valid & np.isfinite(mndwi)]
-    threshold = threshold_otsu(values) if values.size and np.ptp(values) > 0 else 0.0
-    if not low <= threshold <= high:
-        threshold = 0.0
-    return (mndwi > threshold) & valid, float(threshold)
+    """Per-scene Otsu water mask from MNDWI. Returns (mask, threshold used)."""
+    return index_water_mask(safe_ratio(green, swir1), valid, settings)
 
 
 def features(composite):
     """(pixels, features) array from a composite of shape (bands, rows, columns)."""
     bands = dict(zip(REFLECTIVE, composite))
-    layers = [*composite, *indices(bands).values()]
+    found = indices(bands)
+    layers = [*composite, *(found[name] for name in FEATURE_INDICES)]
     return np.stack([layer.ravel() for layer in layers], axis=1)
 
 

@@ -182,6 +182,26 @@ like `IMG_ms81234.jpg`). Without one, the image has no height. Nothing is guesse
 
 Stages that work on a run need `--run <run_id>`.
 
+## To consider later
+
+- **NDWI as a water index, side by side with MNDWI.** The 2026 index check found that MNDWI
+  misses about 247 ha that NDWI calls water, almost all of it WorldCover water (likely shallow
+  or turbid water over the tidal flats). Rebuilding the change analysis with NDWI masks would
+  show whether the "water became built or bare land" conclusion depends on the index. This
+  changes the change results, so it needs the team's agreement first.
+
+## Index check (`index-check`)
+
+```bash
+python -m altair_post index-check
+```
+
+Writes `outputs/tables/satellite/index_check.md`: every index on our planning form with its
+formula, bands and use; the two identities (moisture index is minus NDBI, Sentinel-2 NDSI is
+MNDWI); and NDWI against MNDWI water for the recent Sentinel-2 year, by the same per-scene
+Otsu method, with what WorldCover calls the pixels where they disagree. NDWI and VARI are
+computed for this report only and are not classifier features, so the change results do not move.
+
 ## Composite of the descent frames (`mosaic`)
 
 ```bash

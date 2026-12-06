@@ -13,6 +13,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import GroupKFold
 
 from .contracts import CLASS_COLOURS, CLASS_IDS
+from .images import rms_contrast
 from .outputs import Recorder
 from .satellite.classify import scores
 
@@ -40,8 +41,14 @@ def superpixels(image, config):
     return slic(image, n_segments=s["segments"], compactness=s["compactness"], start_label=0)
 
 
-def segment_features(image, segments):
-    """Colour (RGB, HSV, excess green) and simple texture for each superpixel."""
+def segment_features(image, segments, vari_min_denominator=0.01):
+    """Colour (RGB, HSV, excess green) and simple texture for each superpixel.
+
+    Columns, in this order (rule_classes reads them by position, so only ever append):
+    0-2 mean R, G, B | 3-5 mean H, S, V | 6 excess green | 7 gradient | 8 grey | 9 texture
+    | 10 VARI = (G - R) / (G + R - B) from the mean R, G, B. NaN where the denominator is below
+    vari_min_denominator (config analysis.vari_min_denominator).
+    """
     rgb = image.astype(np.float32) / 255
     hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
     hsv[:, :, 0] /= 360
@@ -55,11 +62,22 @@ def segment_features(image, segments):
     means = [np.bincount(flat, layer.ravel()) / count for layer in layers]
     square = np.bincount(flat, (gray ** 2).ravel()) / count
     means.append(np.sqrt(np.maximum(square - means[-1] ** 2, 0)))  # texture
+    red, green, blue = means[0], means[1], means[2]
+    denominator = green + red - blue
+    vari = np.where(np.abs(denominator) >= vari_min_denominator,
+                    (green - red) / np.where(denominator == 0, 1, denominator), np.nan)
+    means.append(vari)
     return np.column_stack(means)
 
 
-def rule_classes(features, config):
-    """Baseline from colour only. Column order follows segment_features."""
+VARI_COLUMN = 10
+
+
+def rule_classes(features, config, vegetation="excess_green"):
+    """Baseline from colour only. Column order follows segment_features.
+
+    vegetation: "excess_green" (the default) or "vari", to report one against the other.
+    """
     rules = config["surfaces"]["rules"]
     hue, value, excess = features[:, 3], features[:, 5], features[:, 6]
     out = np.full(len(features), BUILT)
@@ -67,7 +85,10 @@ def rule_classes(features, config):
     out[(hue >= low) & (hue <= high) & (value >= rules["bare_value"])] = BARE
     low, high = rules["water_hue"]
     out[(hue >= low) & (hue <= high) & (features[:, 4] > 0.2)] = WATER
-    out[excess >= rules["vegetation_excess_green"]] = VEGETATION
+    if vegetation == "vari":
+        out[features[:, VARI_COLUMN] >= rules["vegetation_vari"]] = VEGETATION   # NaN is False
+    else:
+        out[excess >= rules["vegetation_excess_green"]] = VEGETATION
     out[value < rules["shadow_value"]] = SHADE   # too dark to see the surface
     return out
 
@@ -83,6 +104,7 @@ def training_data(config):
     if labels is None or labels.empty:
         return None
     x, y, groups, files = [], [], [], [path]
+    excluded = []
     for number, ((run, file), part) in enumerate(labels.groupby(["run_id", "file"])):
         source = config["paths"]["runs"] / run / config["ingest"]["images_dir"] / file
         image = load_work_image(source, config) if source.exists() else None
@@ -91,14 +113,19 @@ def training_data(config):
         s = config["surfaces"]
         if (part["segments"] != s["segments"]).any() or (part["compactness"] != s["compactness"]).any():
             raise ValueError(f"{file}: labels were made with other superpixel settings")
-        features = segment_features(image, superpixels(image, config))
+        if (config["surfaces"]["exclude_low_contrast_labels"]
+                and rms_contrast(cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)) < config["images"]["min_contrast"]):
+            excluded.append(file)                       # hazy or fogged: labels are not trusted
+            continue
+        features = segment_features(image, superpixels(image, config),
+                                    config["analysis"]["vari_min_denominator"])
         x.append(features[part["segment"].to_numpy()])
         y.append(part["class"].map(CLASS_IDS).to_numpy())
         groups.append(np.full(len(part), number))
         files.append(source)
     if not x:
         return None
-    return np.vstack(x), np.concatenate(y).astype(int), np.concatenate(groups), files
+    return np.vstack(x), np.concatenate(y).astype(int), np.concatenate(groups), files, excluded
 
 
 def forest(config):
@@ -117,7 +144,8 @@ def evaluate(x, y, groups, config):
         predicted[test] = forest(config).fit(x[train], y[train]).predict(x[test])
     classes = tuple(CLASS_IDS.values())
     return {"forest": scores(y, predicted, classes),
-            "rules": scores(y, rule_classes(x, config), classes), "images": images,
+            "rules": scores(y, rule_classes(x, config), classes),
+            "rules_vari": scores(y, rule_classes(x, config, "vari"), classes), "images": images,
             "too_few": images < config["surfaces"]["min_images"]}
 
 
@@ -126,7 +154,10 @@ def evaluation_text(result, version):
              f"- Labelled images: {result['images']} (split by image)"]
     if result["too_few"]:
         lines.append("- TOO FEW IMAGES for these numbers to mean much.")
-    for method in ("forest", "rules"):
+    if result.get("excluded"):
+        lines.append(f"- Left out of training as low contrast (haze or fogged lens): "
+                     f"{', '.join(result['excluded'])}")
+    for method in ("forest", "rules", "rules_vari"):
         r = result[method]
         lines += ["", f"## {method}", "", f"Overall {r['overall']:.2f}, kappa {r['kappa']:.2f}", "",
                   "| truth \\ map | " + " | ".join(CLASS_IDS) + " | F1 | labelled |",
@@ -136,6 +167,15 @@ def evaluation_text(result, version):
             lines.append(f"| {name} | " + " | ".join(map(str, r["matrix"][i])) +
                          f" | {'not measured' if np.isnan(f1) else f'{f1:.2f}'} | "
                          f"{r['support'][value]} |")
+    vegetation = CLASS_IDS["vegetation"]
+    f1 = {m: result[m]["f1"][vegetation] for m in ("rules", "rules_vari")}
+    show = lambda v: "not measured" if np.isnan(v) else f"{v:.2f}"
+    lines += ["", "## Vegetation rule: excess green against VARI", "",
+              f"- Vegetation F1 with excess green (the default rule): {show(f1['rules'])}",
+              f"- Vegetation F1 with VARI (threshold provisional): {show(f1['rules_vari'])}",
+              "- Excess green stays the default unless VARI is clearly better on labelled "
+              "images, and the team is told before it is switched.",
+              "- Humidity is never used to accept, reject or reclassify an image."]
     return "\n".join(lines) + "\n"
 
 
@@ -149,17 +189,20 @@ def run_surfaces(images_result, info, config):
         return result, []
     model, files = None, []
     if data is not None:
-        x, y, groups, files = data
+        x, y, groups, files, excluded = data
+        result["excluded_low_contrast"] = excluded
         if len(np.unique(y)) > 1:
             model = forest(config).fit(x, y)
             result["evaluation"] = evaluate(x, y, groups, config)
+            if result["evaluation"]:
+                result["evaluation"]["excluded"] = excluded
     result["method"] = "random forest" if model else "colour rules (unvalidated baseline)"
     recorder = Recorder(config, [*info["inputs"], *kept, *files], {"surfaces": config["surfaces"]})
     run = info["run_id"]
     for path in kept:
         image = load_work_image(path, config)
         segments = superpixels(image, config)
-        features = segment_features(image, segments)
+        features = segment_features(image, segments, config["analysis"]["vari_min_denominator"])
         classes = model.predict(features) if model else rule_classes(features, config)
         result["maps"][path.name] = classes[segments].astype(np.uint8)
     colours = ListedColormap([CLASS_COLOURS[n] for n in CLASS_IDS])

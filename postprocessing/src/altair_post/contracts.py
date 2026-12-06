@@ -62,6 +62,7 @@ JSON_KEYS = {
                         "landing", "limits", "can_claim", "cannot_claim", "needs"],
 }
 IMAGE_KEYS = ["file", "thumb", "class_overlay", "time_utc", "time_source", "time_uncertainty_s",
-              "height_m", "height_uncertainty_m", "kept", "reject_reason", "thumbnail_received"]
+              "height_m", "height_uncertainty_m", "contrast", "low_contrast", "rh_context_pct", "kept",
+              "reject_reason", "thumbnail_received"]
 MAP_KEYS = ["id", "file", "kind", "aoi", "epoch", "epoch_label", "sensor", "scene_dates",
             "pixel_size_m", "crs", "bounds_latlon"]

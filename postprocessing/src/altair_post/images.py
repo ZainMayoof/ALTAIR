@@ -13,8 +13,9 @@ import pandas as pd
 from .outputs import Recorder
 
 COLUMNS = ["run_id", "file", "time_utc", "time_source", "time_uncertainty_s", "height_m",
-           "height_uncertainty_m", "sharpness", "clipped_fraction", "gsd_cm", "georef_rmse_m",
-           "kept", "reject_reason", "thumbnail_received"]
+           "height_uncertainty_m", "sharpness", "clipped_fraction", "contrast", "low_contrast",
+           "rh_context_pct", "gsd_cm", "georef_rmse_m", "kept", "reject_reason",
+           "thumbnail_received"]
 
 
 def list_images(folder, config):
@@ -97,8 +98,29 @@ def height_at(when, table, uncertainty_s, flight, config):
     return height, float(rate * uncertainty_s) if np.isfinite(uncertainty_s) else np.nan
 
 
+def rms_contrast(gray):
+    """Standard deviation of a grey image scaled to 0 to 1. Low in haze or with a fogged lens."""
+    return float(np.std(gray.astype(np.float64) / 255.0))
+
+
+def humidity_near(when, table, config):
+    """Telemetry humidity nearest the image time, for context only.
+
+    The DHT11 lags by many seconds, so this is never used to reject or reclassify an image.
+    NaN when the image has no time, humidity was not reported, or the nearest reading is too far.
+    """
+    if when is None or pd.isna(when) or "rh_pct" not in table:
+        return np.nan
+    data = table.dropna(subset=["time_utc", "rh_pct"])
+    if data.empty:
+        return np.nan
+    gaps = (data["time_utc"] - when).abs().dt.total_seconds()
+    nearest = gaps.idxmin()
+    return float(data.loc[nearest, "rh_pct"]) if gaps[nearest] <= config["images"]["rh_context_max_gap_s"] else np.nan
+
+
 def quality(path, config):
-    """Sharpness (variance of the Laplacian) and share of clipped pixels."""
+    """Sharpness (variance of the Laplacian), share of clipped pixels, shape, RMS contrast."""
     image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
     if image is None:
         return None
@@ -107,7 +129,7 @@ def quality(path, config):
         image = cv2.resize(image, (width, round(image.shape[0] * width / image.shape[1])),
                            interpolation=cv2.INTER_AREA)
     return (float(cv2.Laplacian(image, cv2.CV_64F).var()),
-            float(np.mean((image <= 2) | (image >= 253))), image.shape)
+            float(np.mean((image <= 2) | (image >= 253))), image.shape, rms_contrast(image))
 
 
 def reject_reason(measured, config):
@@ -152,6 +174,9 @@ def build_index(table, info, flight, config):
             "height_uncertainty_m": height_uncertainty,
             "sharpness": measured[0] if measured else np.nan,
             "clipped_fraction": measured[1] if measured else np.nan,
+            "contrast": measured[3] if measured else np.nan,
+            "low_contrast": bool(measured[3] < config["images"]["min_contrast"]) if measured else False,
+            "rh_context_pct": humidity_near(when, table, config) if timing else np.nan,
             "gsd_cm": ground_sample_cm(height, full.shape[1], config, pointing)
             if full is not None else np.nan,
             "georef_rmse_m": np.nan, "kept": not reason, "reject_reason": reason,
@@ -187,10 +212,12 @@ def contact_sheet(index, paths, info, config):
         image = cv2.imread(str(path), cv2.IMREAD_REDUCED_COLOR_4)
         if image is not None:
             ax.imshow(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
-        state = "kept" if row.kept else f"rejected: {row.reject_reason}"
+        state = ("kept" if row.kept else f"rejected: {row.reject_reason}")
+        if row.kept and row.low_contrast:
+            state = "kept, LOW CONTRAST (not used for training labels)"
         height = f"{row.height_m:.0f} m" if np.isfinite(row.height_m) else "height not measured"
         ax.set_title(f"{row.file}\n{height} | {state}", fontsize=7,
-                     color="black" if row.kept else "#b2182b")
+                     color=("#b2182b" if not row.kept else "#b8860b" if row.low_contrast else "black"))
     fig.suptitle(f"Run {info['run_id']}: contact sheet", fontsize=11)
     fig.tight_layout()
     return fig
@@ -216,5 +243,6 @@ def blur_threshold(sharp_folder, blurred_folder, config):
         if not values[name]:
             raise ValueError(f"no readable images in {folder}")
     low, high = max(values["blurred"]), min(values["sharp"])
-    return {"highest_blurred": low, "lowest_sharp": high,
+    contrast = [v[3] for p in list_images(sharp_folder, config) if (v := quality(p, config))]
+    return {"highest_blurred": low, "lowest_sharp": high, "lowest_sharp_contrast": min(contrast),
             "suggested": float(np.sqrt(max(low, 1e-6) * high)), "separated": low < high}

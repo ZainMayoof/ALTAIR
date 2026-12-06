@@ -94,6 +94,7 @@ analysis:
   onset_drop_pct: 3.0         # water fraction this far below baseline counts as change
   water_occurrence: 0.5       # a pixel is water if water in at least this share of scenes
   otsu_limits: [-0.3, 0.5]    # per-scene MNDWI threshold outside this is replaced by 0
+  vari_min_denominator: 0.01  # VARI is NaN where green + red - blue is this small (reflectance); report only
   rules:                      # method A, chosen before comparing with any reference
     vegetation_ndvi: 0.2
     bare_brightness: 0.28     # mean visible reflectance; brighter land = bare/reclaimed
@@ -207,6 +208,11 @@ images:
   analysis_width_px: 640
   min_sharpness: 60.0
   max_clipped_fraction: 0.25
+  # Provisional until set from real test photos taken in haze or with a fogged lens: RMS contrast
+  # (standard deviation of the grey image, 0 to 1). Flagged images are kept and marked.
+  min_contrast: 0.05
+  rh_context_max_gap_s: 10.0   # humidity further than this from the image time is not attached
+                               # (the DHT11 is read about every 2.5 s and lags by many seconds)
   contact_columns: 6
   export_width_px: 1280
   thumbnail_width_px: 320
@@ -228,10 +234,12 @@ surfaces:                     # drop-image classification
   trees: 200
   folds: 5
   min_images: 10              # fewer labelled images than this is flagged as too few
+  exclude_low_contrast_labels: true   # labels on low-contrast images (images.min_contrast) are not used for training
   seed: 3
   rules:
     shadow_value: 0.15
     vegetation_excess_green: 0.08
+    vegetation_vari: 0.10       # provisional: used only to report VARI against excess green
     water_hue: [0.40, 0.72]
     bare_hue: [0.04, 0.17]
     bare_value: 0.45
@@ -242,6 +250,11 @@ dashboard_picture:            # real satellite photo on the dashboard's first pa
   low_percentile: 1           # brightness stretch, the same for all three colours
   high_percentile: 99.5
   gamma: 0.8                  # below 1 brightens the dark sea a little
+
+index_check:                  # report only, nothing here changes a classification
+  sensor: sentinel2
+  years: [2026, 2026]         # the year of the recent Sentinel-2 class map (after epoch, last year)
+  worldcover_year: "2021"     # the newest WorldCover map; older than the imagery
 
 mosaic:                       # composite of the descent frames, on one common plane
   enabled: true
