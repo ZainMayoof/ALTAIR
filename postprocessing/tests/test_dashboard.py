@@ -27,7 +27,7 @@ def run(monkeypatch, folder, page):
 
 
 def text(app):
-    return " ".join(str(e.value) for kind in (app.markdown, app.error, app.title, app.success, app.info) for e in kind)
+    return " ".join(str(e.value) for kind in (app.markdown, app.error, app.title, app.success, app.info, app.header) for e in kind)
 
 
 @pytest.mark.parametrize("page", PAGES)
@@ -90,3 +90,8 @@ def test_twin_page_never_shows_unsupported_fit(monkeypatch, tmp_path):
 def test_twin_page_without_a_run(monkeypatch, tmp_path):
     page = text(run(monkeypatch, make_fixture(tmp_path / "none", None), PAGES[4]))
     assert "Not produced yet" in page
+
+
+def test_drop_page_shows_the_composite(monkeypatch, tmp_path):
+    page = text(run(monkeypatch, make_fixture(tmp_path / "mosaic"), PAGES[2]))
+    assert "Composite of the descent frames" in page and "Colours were not averaged" in page

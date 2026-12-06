@@ -123,6 +123,14 @@ def make_fixture(folder, twin="fit"):
                        "height_m": 90.0 - 7 * i, "height_uncertainty_m": 3.5, "kept": True,
                        "reject_reason": None, "thumbnail_received": True})
     out.json("images.json", photos)
+    out.json("mosaic/summary.json", {
+        "status": "ok", "reason": None, "frames_used": 3, "frames_not_aligned": 0,
+        "weighting": "1 / height", "limits": ["Synthetic limit text."],
+        "class_fractions": {"water": 0.5, "built_up": 0.5, "bare_reclaimed": None,
+                            "vegetation": None, "other": None, "shade": None}})
+    for name in ("composite_median", "composite_lowest"):
+        write_png(out.path(f"mosaic/{name}.png"), np.full((48, 64, 3), 120, np.uint8))
+    write_png(out.path("mosaic/fused_classes.png"), classes(30, 48))
     panels = []
     for source, size in [("cansat", 0.5), ("sentinel2", 10), ("landsat", 30)]:
         name = f"scales/p1_{source}.png"

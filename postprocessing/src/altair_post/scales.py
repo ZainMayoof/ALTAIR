@@ -12,7 +12,7 @@ from rasterio.enums import Resampling
 from rasterio.transform import from_origin
 from rasterio.warp import reproject
 
-from .contracts import CLASS_COLOURS, CLASS_IDS
+from .contracts import CANSAT_ONLY_CLASSES, CLASS_COLOURS, CLASS_IDS
 from .georef import georeference, save_geotiff
 from .outputs import Recorder
 from .satellite.grid import make_grid
@@ -136,7 +136,7 @@ def headline(file, geo, classes, maps, bounds, method):
         if data.ndim == 3:
             ax.imshow(data, extent=extent)
         else:
-            ax.imshow(data, extent=extent, cmap=colours, vmin=0, vmax=5, interpolation="nearest")
+            ax.imshow(data, extent=extent, cmap=colours, vmin=0, vmax=len(CLASS_IDS), interpolation="nearest")
         ax.set_xlim(bounds[0], bounds[2])
         ax.set_ylim(bounds[1], bounds[3])
         length = max(round((bounds[2] - bounds[0]) / 4, -1), 10)
@@ -145,9 +145,9 @@ def headline(file, geo, classes, maps, bounds, method):
         ax.set_xticks([])
         ax.set_yticks([])
     fig.legend(handles=[plt.Rectangle((0, 0), 1, 1, color=CLASS_COLOURS[n], label=n)
-                        for n in CLASS_IDS], loc="lower center", ncol=5, frameon=False, fontsize=8)
+                        for n in CLASS_IDS], loc="lower center", ncol=len(CLASS_IDS), frameon=False, fontsize=8)
     fig.suptitle(f"The same patch at different scales ({file}). The CanSat shows present-day "
-                 "detail only.", fontsize=11)
+                 "detail only; it does not measure change.", fontsize=11)
     return fig
 
 
@@ -197,12 +197,26 @@ def run_scales(images_result, surfaces_result, info, config):
             "id": path.stem, "file": path.name, "table": table, "pixels": pixels,
             "classes": classes, "pixel_m": geo["pixel_m"], "levels": levels, "bounds": bounds,
             "satellite": {s: crop(m[0], m[1], bounds) for s, m in maps.items()},
-            "agreement": float((pixels["cansat_class"] == pixels["satellite_class"]).mean())
-            if len(pixels) else None})
+            **agreement_figures(pixels)})
     if not any(len(p["pixels"]) for p in result["patches"]):
         result["reason"] = ("no georeferenced footprint overlaps the satellite maps: compare "
                             "surface types side by side instead")
     return result, recorder.written
+
+
+def agreement_figures(pixels):
+    """Share of Sentinel-2 pixels where the CanSat majority class equals the satellite class.
+
+    Given twice. The satellite map has no "other" or "shade" class, so a pixel whose CanSat
+    majority is one of those cannot agree: the second figure leaves those pixels out.
+    """
+    if not len(pixels):
+        return {"agreement": None, "agreement_mappable": None, "mappable_pixels": 0}
+    same = pixels["cansat_class"] == pixels["satellite_class"]
+    mappable = ~pixels["cansat_class"].isin(CANSAT_ONLY_CLASSES)
+    return {"agreement": float(same.mean()),
+            "agreement_mappable": float(same[mappable].mean()) if mappable.any() else None,
+            "mappable_pixels": int(mappable.sum())}
 
 
 def geo_source_width(path):

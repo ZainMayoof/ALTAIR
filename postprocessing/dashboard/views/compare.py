@@ -7,7 +7,10 @@ from data import contracts
 ui.shore()
 st.title("CanSat detail against satellite detail")
 st.write("The same ground at different pixel sizes. The satellites show what changed over the "
-         "years. The CanSat shows present-day detail only.")
+         "years. The CanSat shows present-day detail only: it does not measure change and it does "
+         "not validate the change analysis. It shows what a single satellite pixel contains. "
+         "The satellite map has four classes; the CanSat map also has shade and "
+         "glare or unclear.")
 
 patches = data.get("scales/index.json")
 if not patches:

@@ -16,11 +16,11 @@ from .contracts import CLASS_COLOURS, CLASS_IDS
 from .outputs import Recorder
 from .satellite.classify import scores
 
-WATER, BUILT, BARE, VEGETATION, OTHER = (CLASS_IDS[n] for n in
-                                         ["water", "built_up", "bare_reclaimed", "vegetation",
-                                          "other"])
+WATER, BUILT, BARE, VEGETATION, OTHER, SHADE = (CLASS_IDS[n] for n in
+                                                ["water", "built_up", "bare_reclaimed",
+                                                 "vegetation", "other", "shade"])
 NAMES = {v: k for k, v in CLASS_IDS.items()}
-KEYS = {"w": WATER, "a": BUILT, "b": BARE, "v": VEGETATION, "o": OTHER}
+KEYS = {"w": WATER, "a": BUILT, "b": BARE, "v": VEGETATION, "s": SHADE, "o": OTHER}
 
 
 def load_work_image(path, config):
@@ -68,7 +68,7 @@ def rule_classes(features, config):
     low, high = rules["water_hue"]
     out[(hue >= low) & (hue <= high) & (features[:, 4] > 0.2)] = WATER
     out[excess >= rules["vegetation_excess_green"]] = VEGETATION
-    out[value < rules["shadow_value"]] = OTHER
+    out[value < rules["shadow_value"]] = SHADE   # too dark to see the surface
     return out
 
 
@@ -168,13 +168,13 @@ def run_surfaces(images_result, info, config):
     for row, name in zip(axes, shown):
         path = next(p for p in kept if p.name == name)
         row[0].imshow(load_work_image(path, config))
-        row[1].imshow(result["maps"][name], cmap=colours, vmin=1, vmax=5, interpolation="nearest")
+        row[1].imshow(result["maps"][name], cmap=colours, vmin=1, vmax=len(CLASS_IDS), interpolation="nearest")
         row[0].set_title(name, fontsize=8)
         row[1].set_title(result["method"], fontsize=8)
         for ax in row:
             ax.axis("off")
     fig.legend(handles=[plt.Rectangle((0, 0), 1, 1, color=CLASS_COLOURS[n], label=n)
-                        for n in CLASS_IDS], loc="lower center", ncol=5, frameon=False, fontsize=8)
+                        for n in CLASS_IDS], loc="lower center", ncol=len(CLASS_IDS), frameon=False, fontsize=8)
     recorder.figure(fig, "figures", run, "surface_classes.png")
     if result["evaluation"]:
         recorder.text(evaluation_text(result["evaluation"], recorder.version),
@@ -183,9 +183,10 @@ def run_surfaces(images_result, info, config):
 
 
 def label_tool(run_id, file, config):
-    """Interactive: point at a superpixel and press w, a, b, v or o. Close to save."""
+    """Interactive: point at a superpixel and press w, a, b, v, s or o. Close to save."""
     import matplotlib
-    matplotlib.use("macosx" if matplotlib.get_backend().lower() == "macosx" else "TkAgg", force=True)
+    from .plotting import use_interactive_backend
+    use_interactive_backend()
     import matplotlib.pyplot as plt
 
     path = config["paths"]["runs"] / run_id / config["ingest"]["images_dir"] / file
@@ -210,7 +211,7 @@ def label_tool(run_id, file, config):
         ax.clear()
         ax.imshow(shown)
         ax.set_title("point at a patch and press: w water, a artificial, b bare, v vegetation, "
-                     "o other, x remove. Close the window to save.")
+                     "s shade, o other, x remove. Close the window to save.")
         figure.canvas.draw_idle()
 
     def pressed(event):

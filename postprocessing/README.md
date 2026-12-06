@@ -182,6 +182,26 @@ like `IMG_ms81234.jpg`). Without one, the image has no height. Nothing is guesse
 
 Stages that work on a run need `--run <run_id>`.
 
+## Composite of the descent frames (`mosaic`)
+
+```bash
+python -m altair_post mosaic --run <run_id>
+```
+
+The camera takes about 2 frames per second, and neighbouring frames overlap. The stage
+aligns each kept frame onto the plane of one reference frame (the lowest frame when heights
+are known) using matched feature points and a homography, then writes:
+
+- a **median composite** and a **lowest frame wins** composite, for looking at;
+- a **fused class map**: every frame is classified on its own first (shade, water, built-up,
+  and so on), and the classes are voted together, with lower frames weighted more.
+
+It never averages colours before classifying, because the average of two surfaces looks like
+a surface that is not there. Frames that cannot be matched are left out and listed with the
+reason; with fewer than `mosaic.min_frames` aligned frames it skips. Alignment assumes flat
+ground, so tall buildings ghost, and the plane is relative to the reference frame, not
+georeferenced: tying it to the ground needs control points.
+
 ## Digital twin
 
 The idea is a calibrated scenario model of our drop and of the coast, matched to

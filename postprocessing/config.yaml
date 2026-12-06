@@ -243,6 +243,21 @@ dashboard_picture:            # real satellite photo on the dashboard's first pa
   high_percentile: 99.5
   gamma: 0.8                  # below 1 brightens the dark sea a little
 
+mosaic:                       # composite of the descent frames, on one common plane
+  enabled: true
+  orb_features: 1500          # feature points per frame for matching neighbouring frames
+  match_ratio: 0.75           # Lowe ratio test (standard value from the ORB/SIFT literature)
+  ransac_px: 3.0              # homography inlier distance, pixels of the working image
+  min_inliers: 25             # provisional: fewer matched points than this means no alignment
+  min_inlier_ratio: 0.3       # provisional
+  scale_range: [0.5, 2.0]     # a step between neighbouring frames outside this scale is rejected
+  max_skip: 3                 # try up to this many earlier aligned frames when the neighbour fails
+  min_frames: 2               # fewer aligned frames than this: no composite
+  max_canvas_px: 700          # the composite is scaled down to fit this, to bound memory
+  edge_px: 3                  # pixels trimmed from the edge of each warped frame
+  weight_by_height: true      # lower frames carry more detail: weight 1 / height when known
+  low_confidence_share: 0.6   # provisional: winning class share below this is low confidence
+
 scales:
   resolutions_m: [0.5, 1, 3, 10, 30]
   min_coverage: 0.9           # share of a satellite pixel the photo must cover

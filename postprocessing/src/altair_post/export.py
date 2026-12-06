@@ -238,6 +238,19 @@ def photos(out, config, results):
     out.json("images.json", [entry for _, entry in entries])
 
 
+def mosaic_files(out, results):
+    """Composite pictures and the fused class map, when the mosaic stage aligned frames."""
+    found = results.get("mosaic")
+    if not found:
+        return
+    out.json("mosaic/summary.json", found["summary"])
+    if found["status"] != "ok":
+        return
+    write_png(out.path("mosaic/composite_median.png"), found["median"][:, :, ::-1])
+    write_png(out.path("mosaic/composite_lowest.png"), found["lowest"][:, :, ::-1])
+    write_png(out.path("mosaic/fused_classes.png"), found["fused"])
+
+
 def cross_scale(out, config, results):
     patches, fraction_rows = [], []
     for patch in results["scales"]["patches"]:
@@ -304,8 +317,10 @@ def validate(folder):
     if (folder / "maps/index.json").exists():
         for entry in json.loads((folder / "maps/index.json").read_text()):
             image = cv2.imread(str(folder / entry["file"]), cv2.IMREAD_UNCHANGED)
-            if entry["kind"] == "classes" and (image.ndim != 2 or image.max() > 5):
-                raise ValueError(f"{entry['file']}: class PNG must be one channel of 0 to 5")
+            if entry["kind"] == "classes" and (image.ndim != 2
+                                               or image.max() > len(C.SATELLITE_CLASSES)):
+                raise ValueError(f"{entry['file']}: a satellite class PNG must be one channel "
+                                 f"of 0 to {len(C.SATELLITE_CLASSES)}")
             sizes.setdefault(entry["aoi"], set()).add((image.shape[:2], str(entry["bounds_latlon"])))
     if any(len(v) > 1 for v in sizes.values()):
         raise ValueError("before and after maps differ in size or extent")
@@ -347,6 +362,7 @@ def run_export(results, scorecard, config, twin=None):
         out.json("flight.json", flight_json(results))
         telemetry(out, results["table"])
         photos(out, config, results)
+        mosaic_files(out, results)
         cross_scale(out, config, results)
     out.json("manifest.json", {
         "schema_version": C.SCHEMA_VERSION,

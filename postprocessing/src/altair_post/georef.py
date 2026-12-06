@@ -152,8 +152,8 @@ def save_geotiff(result, path, crs):
 
 def click_points(run_id, file, config):
     """Interactive tool: click a point in the photo, then type its latitude, longitude."""
-    import matplotlib
-    matplotlib.use("TkAgg" if matplotlib.get_backend().lower() != "macosx" else "macosx", force=True)
+    from .plotting import use_interactive_backend
+    use_interactive_backend()
     import matplotlib.pyplot as plt
 
     path = config["paths"]["runs"] / run_id / config["ingest"]["images_dir"] / file

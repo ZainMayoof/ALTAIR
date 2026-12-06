@@ -8,11 +8,17 @@ DATA_KINDS = ["real", "synthetic"]
 STATUSES = ["met", "not met", "not measured"]
 
 # class PNGs hold these numbers; 0 means no data
-CLASS_IDS = {"water": 1, "built_up": 2, "bare_reclaimed": 3, "vegetation": 4, "other": 5}
+# The satellite maps only ever hold the first four classes. "other" (glare, sky, unclear) and
+# "shade" (ground in shadow, so its surface cannot be seen) exist only in CanSat photos.
+CLASS_IDS = {"water": 1, "built_up": 2, "bare_reclaimed": 3, "vegetation": 4, "other": 5,
+             "shade": 6}
+SATELLITE_CLASSES = ("water", "built_up", "bare_reclaimed", "vegetation")
+CANSAT_ONLY_CLASSES = ("other", "shade")
 CLASS_LABELS = {"water": "Water", "built_up": "Built-up", "bare_reclaimed": "Bare or reclaimed",
-                "vegetation": "Vegetation", "other": "Other or unclear"}
+                "vegetation": "Vegetation", "other": "Glare, sky or unclear",
+                "shade": "Shade"}
 CLASS_COLOURS = {"water": "#1F6091", "built_up": "#A8503F", "bare_reclaimed": "#D2A04C",
-                 "vegetation": "#32A28A", "other": "#A7AFBD"}
+                 "vegetation": "#32A28A", "other": "#A7AFBD", "shade": "#5B4A7A"}
 
 TELEMETRY_COLUMNS = [
     "run_id", "time_utc", "time_local", "t_rel_s", "packet_id", "temp_c", "rh_pct",
@@ -51,6 +57,7 @@ JSON_KEYS = {
     "flight.json": ["run_id", "kind", "flight_detected", "detection_method", "start_utc",
                     "end_utc", "release_utc", "landing_utc", "release_height_m",
                     "descent_rate_ms", "packets_received", "packet_delivery", "notes"],
+    "mosaic/summary.json": ["status", "reason"],
     "twin_state.json": ["schema", "run_id", "built_utc", "status", "status_text", "descent",
                         "landing", "limits", "can_claim", "cannot_claim", "needs"],
 }

@@ -3,6 +3,7 @@ import streamlit as st
 
 import data
 import ui
+from data import contracts
 
 ui.shore()
 st.title("The drop")
@@ -126,6 +127,33 @@ if timed:
         moment = times[0]
     picture(timed[min(range(len(times)), key=lambda i: abs(times[i] - moment))])
     ui.class_key()
+st.header("Composite of the descent frames")
+mosaic = data.get("mosaic/summary.json")
+if mosaic is None:
+    st.write("Not produced yet.")
+elif mosaic["status"] != "ok":
+    st.write("No composite: " + ui.escape(mosaic["reason"] or "") + ".")
+else:
+    st.write(f"{mosaic['frames_used']} frames were aligned onto the plane of one reference frame"
+             f" ({mosaic['frames_not_aligned']} could not be). Each frame was classified on its "
+             f"own and the classes were voted together, weighted by {mosaic['weighting']}. "
+             f"Colours were not averaged before classifying.")
+    first, second, third = st.columns(3, gap="medium")
+    for column, name, caption in [(first, "mosaic/composite_median.png", "Median of the frames"),
+                                  (second, "mosaic/composite_lowest.png", "Lowest frame wins")]:
+        picture_data = data.get(name)
+        if picture_data is not None:
+            column.image(picture_data, caption=caption, width="stretch")
+    fused = data.get("mosaic/fused_classes.png")
+    if fused is not None:
+        third.image(ui.enlarge(ui.paint(fused), 640), caption="Fused classes", width="stretch")
+    ui.class_key()
+    shares = {k: v for k, v in mosaic["class_fractions"].items() if v}
+    ui.table(["Class", "Share of the composite"],
+             [[contracts.CLASS_LABELS[k], f"{v:.0%}"] for k, v in shares.items()])
+    for line in mosaic["limits"]:
+        ui.note(ui.escape(line))
+
 if untimed:
     st.write(f"{len(untimed)} photos have no capture time.")
     index = st.number_input("Photo without a time", 1, len(untimed), 1)

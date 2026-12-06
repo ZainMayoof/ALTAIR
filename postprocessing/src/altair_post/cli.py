@@ -7,7 +7,7 @@ from pathlib import Path
 from .config import load_config
 
 RUN_STAGES = ["ingest", "qc", "flight", "environment", "link", "images", "surfaces",
-              "scales", "twin-descent", "twin-landing"]
+              "scales", "mosaic", "twin-descent", "twin-landing"]
 SATELLITE_STAGES = ["satellite", "classify", "change"]
 FINISH_STAGES = ["scorecard", "export", "all"]
 TOOLS = ["record", "label", "gcp", "lens", "blur-threshold"]
