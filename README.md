@@ -133,6 +133,23 @@ The flight board's USB stream contains fields 1-13 and a startup message; the ID
 
 The sketches explicitly set **433 MHz**. Other settings rely on the installed LoRa library defaults, described in the kit manual as SF7, 125 kHz bandwidth, coding rate 4/5, sync word 0x12, explicit headers, eight-symbol preamble, CRC off and 17 dBm transmit power. Verify matching settings at both ends and the permitted settings for the event.
 
+## Post-processing
+
+[`postprocessing/`](postprocessing/) holds the Python pipeline that analyses the
+telemetry, the drop images and the satellite data, and a results dashboard. It
+reads the packets in the order printed by `printTelemetry()` in
+[CANSAT.ino](Code/CANSAT.ino), and a test fails if the two disagree. The order has
+not yet been checked against a packet received from the flying board.
+
+```bash
+cd postprocessing
+python -m altair_post record --run <run_id>    # save the ground station's USB output
+python -m altair_post all --run <run_id>       # quick-look and scorecard
+```
+
+The only flight-related data included is the 28 Nov 2026 ground test, which is
+not a flight. See [postprocessing/README.md](postprocessing/README.md).
+
 ## Bahrain research context and datasets
 
 The planned analysis focuses on Bahrain Bay: compare historical land and water boundaries, estimate reclamation within a fixed study area, and examine current surface conditions. The [Amwaj Islands study, *Impact of urban heat islands on the thermal comfort and cooling energy demand of artificial islands*](https://www.sciencedirect.com/science/article/abs/pii/S2210670715300202), provides related Bahrain research context. Amwaj is a separate case study, not an ALTAIR measurement site or proof of conditions in Bahrain Bay.

@@ -1,0 +1,248 @@
+# All paths, thresholds, coordinates and dates live here.
+timezone: Asia/Bahrain        # UTC+3
+
+paths:                        # relative to this file
+  runs: data/raw/runs
+  satellite_cache: data/raw/satellite
+  power: data/raw/power
+  labels: data/labels
+  processed: data/processed
+  figures: outputs/figures
+  tables: outputs/tables
+  maps: outputs/maps
+  dashboard: outputs/dashboard
+
+hardware:
+  build: B                    # A = Hexstar kit, B = PDR design, C = MCR upgrade
+  onboard_log: false          # team answer, 3 Dec 2026
+  packet_counter: false       # team answer, 3 Dec 2026
+  timed_capture: true         # team answer, 3 Dec 2026
+  # Thermal camera: no setting needed. It is used only if a run folder has
+  # files in thermal/. A run without them is valid ("not measured").
+
+aoi:
+  name: bahrain_bay
+  lat: 26.24717
+  lon: 50.58178
+  half_size_m: 2500           # about 5 x 5 km
+satellite:
+  stac_url: https://planetarycomputer.microsoft.com/api/stac/v1
+  months: [8, 9, 10]          # same season every year; approved 3 Dec 2026
+  start_date: "1984-01-01"
+  end_date: "2026-12-03"      # fixed so that a rebuild finds the same scenes
+  search_tile_cloud_pct: 60   # loose first filter: cloud over the whole tile
+  max_cloud_pct: 10           # final filter: cloud over our study area only
+  download_workers: 8
+  grid_snap_m: 60             # study area edges are rounded out to this
+  haze_mad_factor: 3.0        # how unusual dark-pixel blue must be to flag haze
+  shift_warn_px: 0.5          # co-registration estimate that needs a look
+  shift_reference_years: [2023, 2024, 2025]
+  shift_max_px: 3.0           # larger estimates are treated as failed, not as real
+  coreg_box:                  # old built-up streets, unchanged in quick-looks since 1986
+    lat: 26.22965
+    lon: 50.58430
+    half_size_m: 600
+  quicklook_max_reflectance: 0.35
+  quicklook_per_page: 24
+  sentinel2:
+    collection: sentinel-2-l2a
+    resolution_m: 10
+    min_valid_pct: 90         # share of study area that must be usable
+    grid_offset_m: 0
+    bands: {blue: B02, green: B03, red: B04, nir: B08, swir1: B11, swir2: B12, scl: SCL}
+    offset_from_baseline: 4.0 # from this baseline, reflectance = (DN - 1000) / 10000
+    # SCL: 0 no data, 1 defective, 3 shadow, 8 and 9 cloud, 10 cirrus
+    nodata_classes: [0]
+    cloud_classes: [1, 3, 8, 9, 10]
+    water_class: 6
+    # Before this baseline the cloud mask marks bright sand and roofs as cloud
+    # (about a third of the study area on clear days). For those scenes the
+    # classes below are believed only over the sea, and cloud is measured there.
+    land_cloud_unreliable_below: 4.0
+    land_cloud_unreliable_classes: [8, 9]
+    sea_reference: {worldcover_year: "2021", water_code: 80}
+    offset_check_tolerance_dn: 250   # median DN of water in SWIR1 may sit this far below the offset
+  landsat:
+    collection: landsat-c2-l2
+    resolution_m: 30
+    min_valid_pct: 70         # lower: Landsat 7 stripes remove about 20% after May 2003
+    grid_offset_m: 15         # Landsat pixel edges fall on 15 m, not 0 m
+    bands: {blue: blue, green: green, red: red, nir: nir08, swir1: swir16, swir2: swir22, qa: qa_pixel}
+    thermal_bands: [lwir11, lwir]   # Landsat 8/9, then 4/5/7
+    allowed_tiers: [T1]       # T2 = USGS could not locate the image to full accuracy
+    qa_fill_bit: 0
+    qa_cloud_bits: [1, 2, 3, 4]     # dilated cloud, cirrus, cloud, shadow
+    qa_water_bit: 7
+  worldcover:
+    collection: esa-worldcover
+    asset: map
+control_aoi: null             # name of the chosen candidate; null until the team picks
+control_candidates:           # proposed coasts; check their figures before choosing
+  - {name: west_coast_zallaq_south, lat: 26.0000, lon: 50.4870, half_size_m: 2500}
+  - {name: west_coast_south, lat: 25.9200, lon: 50.5150, half_size_m: 2500}
+  - {name: east_coast_south, lat: 25.9600, lon: 50.6150, half_size_m: 2500}
+
+analysis:
+  # Epochs: null means "propose from the yearly water series" (marked provisional).
+  before_epoch: null          # e.g. [1998, 2002]
+  after_epoch: null           # e.g. [2022, 2026]
+  epochs_approved: false
+  epoch_length_years: 5
+  baseline_years: 10          # first years used to describe the unchanged coast
+  min_scenes_per_year: 3      # fewer than this is plotted but not used to find onset
+  onset_drop_pct: 3.0         # water fraction this far below baseline counts as change
+  water_occurrence: 0.5       # a pixel is water if water in at least this share of scenes
+  otsu_limits: [-0.3, 0.5]    # per-scene MNDWI threshold outside this is replaced by 0
+  rules:                      # method A, chosen before comparing with any reference
+    vegetation_ndvi: 0.2
+    bare_brightness: 0.28     # mean visible reflectance; brighter land = bare/reclaimed
+  forest:                     # method B
+    trees: 100
+    min_leaf: 5
+    samples_per_class: 4000
+    edge_erosion_px: 1
+    block_m: 1000
+    folds: 5
+    training_year: 2021
+    seed: 1
+  primary_method: forest      # rules | forest
+  bootstrap_samples: 200
+  yearly_bootstrap_samples: 50
+  validation:
+    points_per_epoch: 250
+    min_per_class: 30
+    chip_half_size_m: 300
+    seed: 2
+  shoreline:
+    min_body_px: 20           # smaller water bodies or islands are ignored
+    min_line_m: 300
+    transect_spacing_m: 50
+    transect_max_m: 3000
+crs: EPSG:32639               # UTM 39N
+release_height_m: null        # unknown
+tower: {lat: null, lon: null} # unknown
+camera:
+  hfov_deg: null              # measure; do not assume silently
+  pointing: down              # down | side
+
+ingest:
+  # File names looked for in a run folder, in order of preference.
+  sd_log_files: [sd_log.csv]
+  mission_control_files: [telemetry.csv]
+  serial_files: [serial.txt, serial.log]
+  # Order of the values inside the packet, as printed by printTelemetry() in
+  # Code/CANSAT.ino (ZainMayoof/ALTAIR): gyro before acceleration, humidity near the
+  # end, then the radio id (always 9 over LoRa, absent over USB). This is the source
+  # code, not yet checked against a raw line received from the flying board.
+  # "Received:" and "| RSSI: ... dBm" (TEST_LoRaReceiver.ino) are handled by the reader.
+  serial_fields: [temp_c, pressure_hpa, alt_firmware_m, gx_dps, gy_dps, gz_dps,
+                  ax_g, ay_g, az_g, lat, lon, rh_pct, rail_5v, radio_id]
+  # A line whose pressure is missing or outside this (BMP180 range) is not accepted,
+  # so a packet in another order is not silently mislabelled. The raw line is kept.
+  serial_pressure_hpa: [300, 1100]
+  session_file: session.json
+  flight_log_file: flight_log.yaml
+  images_dir: images
+  thumbnails_dir: thumbnails
+  thermal_dir: thermal
+
+receiver:                     # python -m altair_post record --run <run_id>
+  port: null                  # null = use the only USB serial port that is plugged in
+  baud: 9600                  # Serial.begin(9600) in GROUND_STATION.ino
+  silence_warn_s: 5.0         # say so if nothing arrives for this long
+
+imu:                          # MPU6050 settings in the supplied firmware
+  accel_range_g: 2.0
+  gyro_range_dps: 250.0
+  limit_fraction: 0.95        # flag values at or above this share of full scale
+
+qc:
+  gap_s: 1.5
+  supply_jump_v: 0.3          # change between two packets
+  ranges:                     # values outside these are flagged, never removed
+    temp_c: [-10, 60]
+    rh_pct: [0, 100]
+    pressure_hpa: [900, 1100]
+    lat: [25.5, 26.5]         # Bahrain
+    lon: [50.2, 50.9]
+
+flight:
+  drop_min_m: 2.0             # MCR release trigger
+  drop_window_s: 5.0          # the fall must happen within this time
+  falling_rate_ms: 1.5        # faster than this downwards counts as falling
+  accel_event_g: 0.5          # acceleration change that supports release or landing
+  accel_window_s: 3.0
+  landed_settle_s: 3.0        # ignore this long after landing before reading ground pressure
+  ground_window_s: 30.0       # length of the stationary ground readings
+  carry_up_rise_m: 2.0
+  steady_skip_s: 1.0          # left out of the descent-rate fit just after release
+  steady_min_height_m: 1.0
+
+requirements:
+  pdr_descent_ms: [5.0, 11.0]
+  mcr_parachute_estimate_ms: 3.83
+  images_per_s: 2.0
+  metadata_share: 0.95
+  thermal_frames: 5
+  readings_per_s: 1.0
+  packet_share: 0.8
+  thumbnails: 2
+  image_categories: 3
+  satellite_datasets: 2
+
+environment:
+  site_elevation_m: null      # needed to compare NASA POWER surface pressure
+  rain_days: 30
+
+images:
+  manifest_file: images_manifest.csv
+  extensions: [".jpg", ".jpeg", ".png"]
+  # Capture time from the file name, UTC, e.g. 20261210T081530.250Z
+  filename_time_pattern: "(\\d{8}T\\d{6}(?:\\.\\d+)?)Z?"
+  filename_time_uncertainty_s: 1.0   # assumed; override in flight_log.yaml
+  camera_ms_pattern: "ms(\\d+)"      # camera millisecond counter, e.g. IMG_ms81234.jpg
+  number_pattern: "IMG_(\\d+)"       # image number, matched to image_count in the SD log
+  interpolation_max_gap_s: 3.0
+  # Provisional until set from real sharp and blurred test photos
+  # (python -m altair_post blur-threshold --sharp DIR --blurred DIR)
+  analysis_width_px: 640
+  min_sharpness: 60.0
+  max_clipped_fraction: 0.25
+  contact_columns: 6
+  export_width_px: 1280
+  thumbnail_width_px: 320
+
+georef:
+  gcp_file: gcp.csv
+  lens_file: lens.json
+  checkerboard_inner_corners: [9, 6]
+  checkerboard_square_mm: 25.0
+  ransac_threshold_m: 3.0
+  min_points: 4
+  max_output_px: 2000
+
+surfaces:                     # drop-image classification
+  labels_file: image_labels.csv
+  work_width_px: 640
+  segments: 300
+  compactness: 10.0
+  trees: 200
+  folds: 5
+  min_images: 10              # fewer labelled images than this is flagged as too few
+  seed: 3
+  rules:
+    shadow_value: 0.15
+    vegetation_excess_green: 0.08
+    water_hue: [0.40, 0.72]
+    bare_hue: [0.04, 0.17]
+    bare_value: 0.45
+
+thermal:                      # used only when a run has files in thermal/
+  shape: [24, 32]
+  valid_range_c: [-40.0, 300.0]
+  min_valid_fraction: 0.9
+  emissivity: 0.95            # stated assumption; temperatures are apparent
+
+scales:
+  resolutions_m: [0.5, 1, 3, 10, 30]
+  min_coverage: 0.9           # share of a satellite pixel the photo must cover
