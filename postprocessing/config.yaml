@@ -257,6 +257,15 @@ dashboard_picture:            # real satellite photo on the dashboard's first pa
   high_percentile: 99.5
   gamma: 0.8                  # below 1 brightens the dark sea a little
 
+coast_check:                  # python -m altair_post coast-check (after the change stage)
+  # Bahrain Bay has shallow flats, so the water edge moves with the tide. Sometimes-water is
+  # a pixel that was water in some scenes and land in others. Band set by the instructions of
+  # 6 Dec 2026. It is drawn as a hatched layer, never added as a class or to the change matrix.
+  sometimes_water: [0.2, 0.8]
+  min_observed_share: 0.8     # a scene counts in the yearly spread only if this share of the area is clear
+  tide_folder: data/raw/tide  # CSV with time_utc, height_m, station (you provide it; nothing is downloaded)
+  tide_max_gap_min: 30        # a scene is matched to a tide reading only if one is this close
+
 index_check:                  # report only, nothing here changes a classification
   sensor: sentinel2
   years: [2026, 2026]         # the year of the recent Sentinel-2 class map (after epoch, last year)

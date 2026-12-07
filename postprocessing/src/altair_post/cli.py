@@ -8,7 +8,7 @@ from .config import load_config
 
 RUN_STAGES = ["ingest", "qc", "flight", "environment", "link", "images", "surfaces",
               "scales", "mosaic", "twin-descent", "twin-landing"]
-SATELLITE_STAGES = ["satellite", "classify", "change", "index-check"]
+SATELLITE_STAGES = ["satellite", "classify", "change", "index-check", "coast-check"]
 FINISH_STAGES = ["scorecard", "export", "all"]
 TOOLS = ["record", "label", "gcp", "lens", "blur-threshold"]
 
@@ -79,6 +79,9 @@ def run_satellite_stage(stage, config, refresh):
     elif stage == "index-check":
         from .satellite.index_check import run_index_check
         show(run_index_check(config))
+    elif stage == "coast-check":
+        from .satellite.coast import run_coast_check
+        show(run_coast_check(config))
     elif stage == "classify":
         from .satellite.analysis import run_classify
         show(run_classify(config)[3].written)

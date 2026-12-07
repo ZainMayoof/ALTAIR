@@ -182,6 +182,20 @@ like `IMG_ms81234.jpg`). Without one, the image has no height. Nothing is guesse
 
 Stages that work on a run need `--run <run_id>`.
 
+## Coast and tide checks (`coast-check`)
+
+```
+python -m altair_post coast-check
+```
+
+Run after `change`. Writes `coast_check.md`, `coast_sometimes_water.csv` and a hatched map, and
+`coast_yearly_spread.csv` and figure (min, median, max of per-scene water fraction in each year).
+Sometimes-water (water in 0.2 to 0.8 of scenes, set in `config.yaml`) is a warning layer: it is
+not a class and not in the change matrix. If you put a tide table in `data/raw/tide/` (CSV with
+`time_utc`, `height_m`, `station`), each Landsat scene gets the nearest tide reading within 30
+minutes and water fraction is plotted against tide height. Without one the report says
+`not measured`. Nothing is downloaded.
+
 ## Adding a drop's files through the dashboard
 
 Instead of reading the transmitter directly, the dashboard takes the files after the drop. Open
