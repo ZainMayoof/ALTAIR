@@ -182,6 +182,24 @@ like `IMG_ms81234.jpg`). Without one, the image has no height. Nothing is guesse
 
 Stages that work on a run need `--run <run_id>`.
 
+## Adding a drop's files through the dashboard
+
+Instead of reading the transmitter directly, the dashboard takes the files after the drop. Open
+the **Add data** tab and drop in:
+
+- the Mission Control telemetry CSV, or the onboard SD log, or raw serial lines (one is enough;
+  the SD log is preferred when several are given);
+- optionally the Mission Control `session.json`, the flight log (`flight_log.yaml`), an images
+  manifest and the camera images.
+
+Each file is checked first and described in plain words (rows, time span, or what is wrong with
+it). **Save and analyse** then writes a new run folder in `data/raw/runs/<run name>/` and runs the
+same stages as `python -m altair_post all --run <run name>`, which rebuilds the results shown on
+the other pages. A run name that already exists is refused, so an earlier run is never overwritten,
+and a file name can never write outside its run folder. The dashboard saves and analyses on the
+computer it runs on; nothing is sent elsewhere. Only the most recent run is shown on the other
+pages. The live recorder (`record`) still works if you want it, but it is not needed.
+
 ## To consider later
 
 - **NDWI as a water index, side by side with MNDWI.** The 2026 index check found that MNDWI

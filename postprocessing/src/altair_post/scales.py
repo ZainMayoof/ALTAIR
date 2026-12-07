@@ -12,7 +12,8 @@ from rasterio.enums import Resampling
 from rasterio.transform import from_origin
 from rasterio.warp import reproject
 
-from .contracts import CANSAT_ONLY_CLASSES, CLASS_COLOURS, CLASS_IDS
+from .comparison import overall_agreement, pixel_table
+from .contracts import CLASS_COLOURS, CLASS_IDS
 from .georef import georeference, save_geotiff
 from .outputs import Recorder
 from .satellite.grid import make_grid
@@ -75,21 +76,9 @@ def compare(classes, geo, config, satellite_map, grid):
                          "fraction": float(weight[i].sum() / total) if total else np.nan,
                          "majority_fraction": float((majority == i + 1).sum() / covered.sum())
                          if covered.any() else np.nan})
-    pixels = []
-    if satellite_map is not None and 10 in levels:
-        stack, covered, transform = levels[10]
-        for r, c in zip(*np.nonzero(covered)):
-            x, y = transform @ (c + 0.5, r + 0.5)
-            column = int((x - grid.left) // grid.resolution)
-            row = int((grid.top - y) // grid.resolution)
-            if not (0 <= row < grid.height and 0 <= column < grid.width) or not satellite_map[row, column]:
-                continue
-            share = stack[:, r, c]
-            pixels.append({"x": x, "y": y, "purity": float(share.max()),
-                           "cansat_class": NAMES[int(share.argmax()) + 1],
-                           "satellite_class": NAMES[int(satellite_map[row, column])],
-                           **{f"fraction_{n}": float(share[i]) for i, n in enumerate(CLASS_IDS)}})
-    return pd.DataFrame(rows), pd.DataFrame(pixels), levels, bounds
+    pixels = (pixel_table(levels[10], satellite_map, grid)
+              if satellite_map is not None and 10 in levels else pd.DataFrame())
+    return pd.DataFrame(rows), pixels, levels, bounds
 
 
 def satellite_maps(config):
@@ -194,10 +183,13 @@ def run_scales(images_result, surfaces_result, info, config):
         recorder.figure(headline(path.name, geo, classes, maps, bounds, surfaces_result["method"]),
                         "figures", run, f"scales_{path.stem}.png")
         result["patches"].append({
-            "id": path.stem, "file": path.name, "table": table, "pixels": pixels,
+            "id": path.stem, "rmse_m": geo["rmse_m"], "file": path.name, "table": table, "pixels": pixels,
             "classes": classes, "pixel_m": geo["pixel_m"], "levels": levels, "bounds": bounds,
             "satellite": {s: crop(m[0], m[1], bounds) for s, m in maps.items()},
             **agreement_figures(pixels)})
+    from .comparison import run_comparison
+    result["comparison"] = run_comparison(result["patches"], maps, {s: m[1] for s, m in maps.items()},
+                                          info, index, config, recorder)
     if not any(len(p["pixels"]) for p in result["patches"]):
         result["reason"] = ("no georeferenced footprint overlaps the satellite maps: compare "
                             "surface types side by side instead")
@@ -205,18 +197,10 @@ def run_scales(images_result, surfaces_result, info, config):
 
 
 def agreement_figures(pixels):
-    """Share of Sentinel-2 pixels where the CanSat majority class equals the satellite class.
-
-    Given twice. The satellite map has no "other" or "shade" class, so a pixel whose CanSat
-    majority is one of those cannot agree: the second figure leaves those pixels out.
-    """
-    if not len(pixels):
-        return {"agreement": None, "agreement_mappable": None, "mappable_pixels": 0}
-    same = pixels["cansat_class"] == pixels["satellite_class"]
-    mappable = ~pixels["cansat_class"].isin(CANSAT_ONLY_CLASSES)
-    return {"agreement": float(same.mean()),
-            "agreement_mappable": float(same[mappable].mean()) if mappable.any() else None,
-            "mappable_pixels": int(mappable.sum())}
+    """Agreement with the satellite class, given twice: all pixels, and without the pixels whose
+    CanSat majority is "other" or "shade" (the satellite map cannot have those classes)."""
+    everything, mappable, count = overall_agreement(pixels)
+    return {"agreement": everything, "agreement_mappable": mappable, "mappable_pixels": count}
 
 
 def geo_source_width(path):

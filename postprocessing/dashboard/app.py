@@ -23,6 +23,7 @@ page = st.navigation(
         st.Page("views/reclamation.py", title="Reclamation"),
         st.Page("views/drop.py", title="The drop"),
         st.Page("views/twin.py", title="Digital twin"),
+        st.Page("views/upload.py", title="Add data"),
         st.Page("views/compare.py", title="CanSat and satellite"),
     ],
     position="top",
@@ -30,11 +31,13 @@ page = st.navigation(
 
 try:
     found = data.manifest()
-    if found is None:
+    if found is None and page.title == "Add data":
+        page.run()          # the page that creates the first results has to open without any
+    elif found is None:
         ui.shore()
         st.title("No results yet")
-        st.write("The pipeline has not been run. From the repository folder, run "
-                 "`python -m altair_post all`.")
+        st.write("The pipeline has not been run. Open the Add data tab to drop in a drop's "
+                 "files, or from the repository folder run `python -m altair_post all`.")
     else:
         if found["data_kind"] == "synthetic":
             st.error("Synthetic test data. Nothing on this page was measured.")

@@ -348,7 +348,8 @@ def run_analysis(config, refresh=False):
                         "figures", "satellite", f"class_maps_{method}.png")
         for key in epochs:
             path = recorder.path("maps", f"classes_{method}_{key}.npz")
-            np.savez_compressed(path, classes=data["maps"][key])
+            np.savez_compressed(path, classes=data["maps"][key],
+                                scene_dates=np.array(result["stacks"][key].dates))
             recorder.done(path)
     for key in epochs:
         path = recorder.path("maps", f"composite_{key}.npz")
@@ -392,7 +393,8 @@ def run_analysis(config, refresh=False):
     if recent is not None:
         path = recorder.path("maps", "classes_recent_sentinel2.npz")
         water = recent.water_map(settings["water_occurrence"])
-        np.savez_compressed(path, classes=classify_forest(model, recent.composite(), water))
+        np.savez_compressed(path, classes=classify_forest(model, recent.composite(), water),
+                            scene_dates=np.array(recent.dates))
         recorder.done(path, archive.paths(recent.ids))
 
     sensors = change.sensor_agreement(archive, model, epochs["after"])

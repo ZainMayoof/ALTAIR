@@ -95,3 +95,14 @@ def test_twin_page_without_a_run(monkeypatch, tmp_path):
 def test_drop_page_shows_the_composite(monkeypatch, tmp_path):
     page = text(run(monkeypatch, make_fixture(tmp_path / "mosaic"), PAGES[2]))
     assert "Composite of the descent frames" in page and "Colours were not averaged" in page
+
+
+def test_add_data_page_opens_before_any_results_exist(monkeypatch, tmp_path):
+    app = run(monkeypatch, tmp_path, "views/upload.py")
+    page = text(app)
+    assert "Add flight data" in page and "pipeline has not been run" not in page
+
+
+def test_add_data_page_with_results(monkeypatch, tmp_path):
+    app = run(monkeypatch, make_fixture(tmp_path / "full", None), "views/upload.py")
+    assert "Add flight data" in text(app)
