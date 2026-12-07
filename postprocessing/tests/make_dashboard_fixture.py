@@ -72,6 +72,11 @@ def make_fixture(folder, twin="fit"):
                      "epoch_label": "synthetic", "sensor": "Synthetic", "scene_dates": ["2000-01-01"],
                      "pixel_size_m": 10, "crs": "EPSG:32639",
                      "bounds_latlon": [[26.0, 50.0], [26.1, 50.1]]})
+    write_png(out.path("maps/study_sometimes_water.png"), (classes(60) > 2).astype(np.uint8))
+    out.maps.append({"id": "study_either_sometimes_water", "file": "maps/study_sometimes_water.png",
+                     "kind": "sometimes_water", "aoi": "study", "epoch": "either",
+                     "epoch_label": "synthetic", "sensor": "Landsat", "scene_dates": [],
+                     "pixel_size_m": 30, "crs": "EPSG:32639", "bounds_latlon": out.maps[0]["bounds_latlon"]})
     out.json("maps/index.json", out.maps)
     out.csv("area_timeseries.csv", pd.DataFrame(
         [{"aoi": a, "year": y, "sensor": "Synthetic", "months": "8 9 10", "class": n,
@@ -143,6 +148,37 @@ def make_fixture(folder, twin="fit"):
         [{"patch_id": "p1", "resolution_m": size, "source": source, "class": n, "fraction": 0.2}
          for source, size in [("cansat", 0.5), ("sentinel2", 10), ("landsat", 30)]
          for n in C.CLASS_IDS]))
+    out.csv("coast_sometimes_water.csv", pd.DataFrame(
+        [{"quantity": "sometimes-water area, before epoch (ha)", "value": 60.0},
+         {"quantity": "of which inside sometimes-water in either epoch (%)", "value": float("nan")}]))
+    out.csv("coast_yearly_spread.csv", pd.DataFrame(
+        [{"year": y, "scenes": 3, "water_pct_min": 60.0 + y % 3, "water_pct_median": 63.0,
+          "water_pct_max": 66.0} for y in range(2000, 2005)]))
+    out.json("coast.json", {"tide_status": "not measured", "tide_note": "not measured: no tide table.",
+                            "sometimes_water_band": [0.2, 0.8]})
+    for source in C.COMPARISON_SOURCES:
+        names = list(C.CLASS_IDS)
+        out.csv(f"comparison/agreement_{source}.csv", pd.DataFrame([
+            {"satellite_class": c, "pixels": 40, **{f"count_{n}": 10 for n in names},
+             **{f"pct_{n}": 25.0 for n in names}} for c in C.SATELLITE_CLASSES]))
+        out.csv(f"comparison/inside_pixels_{source}.csv", pd.DataFrame([
+            {"satellite_class": c, "pixels": 40, **{f"mean_fraction_{n}": 1 / len(names) for n in names}}
+            for c in C.SATELLITE_CLASSES]))
+        out.csv(f"comparison/purity_summary_{source}.csv", pd.DataFrame([
+            {"satellite_class": c, "pixels": 40, "share_pure": 0.2, "share_mixed": 0.3}
+            for c in C.SATELLITE_CLASSES]))
+    out.json("comparison/summary.json", {
+        "drop_date": "2026-12-10", "notes": ["Synthetic note."],
+        "label_warning": "CanSat labels partly seeded from the satellite map: agreement may be inflated",
+        "human_only": {"status": "not measured", "reason": "fewer than 10 images have hand labels"},
+        "sources": {"sentinel2": {"status": "measured", "resolution_m": 10, "pixels": 40,
+                                  "scene_dates": ["2026-08-11", "2026-10-30"], "scenes": 16,
+                                  "gap_days": [41, 121], "agreement_all": 0.5,
+                                  "agreement_without_other_and_shade": 0.6, "mappable_pixels": 30,
+                                  "misregistration_m": 5.0, "agreement_range_all": [0.4, 0.55],
+                                  "misregistration_wider_than_difference": True},
+                    "landsat": {"status": "too few satellite pixels to compare",
+                                "reason": "3 covered pixels"}}})
     if twin:
         from altair_post.export import twin_files
         twin_files(out, twin_export(folder, twin))

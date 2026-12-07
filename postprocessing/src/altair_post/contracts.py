@@ -36,6 +36,9 @@ CSV_COLUMNS = {
     "accuracy.csv": ["epoch", "method", "class", "precision", "recall", "f1", "support",
                      "overall_accuracy", "kappa", "reference"],
     "scales/fractions.csv": ["patch_id", "resolution_m", "source", "class", "fraction"],
+    "coast_sometimes_water.csv": ["quantity", "value"],
+    "coast_yearly_spread.csv": ["year", "scenes", "water_pct_min", "water_pct_median",
+                                "water_pct_max"],
     "twin_candidates.csv": ["mass_kg", "mass_source", "drag_option", "drag_source",
                             "area_reference", "cd", "area_m2", "drag_area_m2",
                             "terminal_speed_ms", "height_m", "height_source", "fall_time_s",
@@ -52,12 +55,24 @@ CSV_COLUMNS = {
                                  "unit", "note"],
 }
 
+COMPARISON_SOURCES = ("sentinel2", "landsat")
+_ALL = list(CLASS_IDS)
+for _source in COMPARISON_SOURCES:
+    CSV_COLUMNS[f"comparison/agreement_{_source}.csv"] = (
+        ["satellite_class", "pixels"] + [f"count_{n}" for n in _ALL] + [f"pct_{n}" for n in _ALL])
+    CSV_COLUMNS[f"comparison/inside_pixels_{_source}.csv"] = (
+        ["satellite_class", "pixels"] + [f"mean_fraction_{n}" for n in _ALL])
+    CSV_COLUMNS[f"comparison/purity_summary_{_source}.csv"] = [
+        "satellite_class", "pixels", "share_pure", "share_mixed"]
+
 JSON_KEYS = {
     "manifest.json": ["schema_version", "built_at", "git_commit", "data_kind", "run_id", "files"],
     "flight.json": ["run_id", "kind", "flight_detected", "detection_method", "start_utc",
                     "end_utc", "release_utc", "landing_utc", "release_height_m",
                     "descent_rate_ms", "packets_received", "packet_delivery", "notes"],
     "mosaic/summary.json": ["status", "reason"],
+    "comparison/summary.json": ["sources", "drop_date", "notes", "label_warning", "human_only"],
+    "coast.json": ["tide_status", "tide_note", "sometimes_water_band"],
     "twin_state.json": ["schema", "run_id", "built_utc", "status", "status_text", "descent",
                         "landing", "limits", "can_claim", "cannot_claim", "needs"],
 }

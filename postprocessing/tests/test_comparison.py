@@ -190,3 +190,23 @@ def test_a_map_without_stored_dates_says_so(config, tmp_path):
     entry = summary["sources"]["sentinel2"]
     assert entry["scene_dates"] is None and "rerun the change stage" in entry["scene_dates_note"]
     assert entry["gap_days"] is None
+
+
+def test_exported_comparison_columns_match_what_the_stage_writes(config):
+    """The dashboard contract must not drift from comparison.py (SYNTHETIC pixels)."""
+    import pandas as pd
+    from altair_post import contracts
+    from altair_post.comparison import agreement_matrix, inside_pixels, purity_summary
+
+    rows = []
+    for satellite in contracts.SATELLITE_CLASSES:
+        for _ in range(3):
+            rows.append({"x": 0, "y": 0, "purity": 0.7, "cansat_class": satellite,
+                         "satellite_class": satellite,
+                         **{f"fraction_{n}": 1.0 / len(contracts.CLASS_IDS) for n in contracts.CLASS_IDS}})
+    pixels = pd.DataFrame(rows)
+    for source in contracts.COMPARISON_SOURCES:
+        assert list(agreement_matrix(pixels).columns) == contracts.CSV_COLUMNS[f"comparison/agreement_{source}.csv"]
+        assert list(inside_pixels(pixels).columns) == contracts.CSV_COLUMNS[f"comparison/inside_pixels_{source}.csv"]
+        assert list(purity_summary(pixels, config["scales"]).columns) == \
+            contracts.CSV_COLUMNS[f"comparison/purity_summary_{source}.csv"]

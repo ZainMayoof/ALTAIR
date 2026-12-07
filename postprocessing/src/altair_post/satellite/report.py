@@ -328,7 +328,9 @@ def write_outputs(scenes, failures, config):
         record(path, [scene_path(s, config) for s in covers])
 
     summary = tables / "satellite_summary.md"
-    summary.write_text(summary_text(log, failures, config, version))
+    summary.write_text(summary_text(log, failures, config, version)
+                       + "\nPublished context, not computed by this pipeline: docs/context.md\n",
+                       encoding="utf-8")
     record(summary)
     return [p for p in written if "quicklooks" not in str(p)] + [quicklooks]
 

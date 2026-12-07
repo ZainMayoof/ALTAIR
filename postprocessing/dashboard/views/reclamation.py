@@ -114,3 +114,47 @@ if entries:
                  f"{entry['pixel_size_m']:g} m pixels, {entry['crs']}.")
         with st.expander("Scene dates"):
             st.write(", ".join(entry["scene_dates"]))
+
+# ---------------------------------------------------------------- shallow water and tide
+if choice == "study":
+    st.header("Shallow water and the tide")
+    st.write("Bahrain Bay has shallow flats, so the water edge moves with the tide. Some ground is "
+             "water in some satellite scenes and land in others. That ground is shown hatched below "
+             "and is not counted as a class. Changes inside it may be tide, not only reclamation.")
+    sometimes = data.map_entry("study", "either", "sometimes_water")
+    after = data.map_entry("study", "after", "classes")
+    if sometimes is None or after is None:
+        st.write("Not produced yet. Run `python -m altair_post coast-check`, then "
+                 "`python -m altair_post export`.")
+    else:
+        import numpy as np
+
+        entry, mask = sometimes
+        image = ui.enlarge(ui.paint(after[1]), 520)
+        shown = np.asarray(image).copy()
+        scale = shown.shape[0] // mask.shape[0]
+        wide = np.kron(mask, np.ones((scale, scale), dtype=mask.dtype)) > 0
+        stripes = (np.add.outer(np.arange(wide.shape[0]), np.arange(wide.shape[1])) % 6) < 2
+        shown[wide & stripes] = [30, 30, 30]
+        st.image(ui.scale_bar(Image.fromarray(shown), entry["pixel_size_m"] * mask.shape[1] / shown.shape[1]),
+                 width="stretch")
+        ui.note(f"Landsat classes {after[0]['epoch_label']}. Hatched: water in 0.2 to 0.8 of scenes "
+                f"in either epoch ({entry['epoch_label']}).")
+        figures = data.get("coast_sometimes_water.csv")
+        if figures is not None:
+            ui.table(["Quantity", "Value"],
+                     [[ui.escape(r.quantity), "not measured" if pd.isna(r.value) else f"{r.value:.1f}"]
+                      for r in figures.itertuples()])
+    spread = data.get("coast_yearly_spread.csv")
+    if spread is not None:
+        base = alt.Chart(spread).encode(x=alt.X("year:Q", title=None, axis=alt.Axis(format="d", grid=False),
+                                                scale=alt.Scale(zero=False, nice=False)))
+        band = base.mark_area(opacity=0.3, color="#56B4E9").encode(
+            y=alt.Y("water_pct_min:Q", title="Water, % of the observed area"), y2="water_pct_max:Q")
+        line = base.mark_line(color="#0072B2", point=True).encode(y="water_pct_median:Q")
+        ui.show_chart((band + line).properties(height=260))
+        ui.note("Band: lowest to highest scene in each year. Line: median scene. A change smaller than "
+                "the band cannot be told from scene-to-scene and tide differences.")
+    coast = data.get("coast.json")
+    if coast is not None:
+        st.write("Tide heights: " + ui.escape(coast["tide_note"]))

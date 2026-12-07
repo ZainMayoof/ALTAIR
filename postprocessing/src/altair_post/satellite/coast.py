@@ -180,6 +180,9 @@ def run_coast_check(config):
     resolution = config["satellite"]["landsat"]["resolution_m"]
     rows, either = sometimes_water_rows(occurrence, classes["before"], classes["after"], band, resolution)
     recorder.table(pd.DataFrame(rows), "tables", "satellite", "coast_sometimes_water.csv")
+    mask_path = recorder.path("maps", "coast_sometimes_water.npz")
+    np.savez_compressed(mask_path, mask=either.astype(np.uint8))
+    recorder.done(mask_path)
     recorder.figure(sometimes_figure(config, classes["after"], either, epochs, band, flag),
                     "figures", "satellite", "coast_sometimes_water.png")
 
@@ -209,6 +212,9 @@ def run_coast_check(config):
                          f"{settings['tide_max_gap_min']} minutes. Correlation of water fraction with tide "
                          f"height: {r:.2f}. A description of these scenes, not a tide correction.")
             recorder.figure(tide_figure(matched), "figures", "satellite", "coast_tide.png")
+    recorder.json({"tide_status": "not measured" if tide_note.startswith("not measured") else "measured",
+                   "tide_note": tide_note, "sometimes_water_band": band},
+                  "tables", "satellite", "coast_check.json")
     recorder.table(scenes, "tables", "satellite", "coast_scene_water.csv")
     recorder.table(spread, "tables", "satellite", "coast_yearly_spread.csv")
     recorder.figure(spread_figure(config, spread, flag), "figures", "satellite", "coast_yearly_spread.png")

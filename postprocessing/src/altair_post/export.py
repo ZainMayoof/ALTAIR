@@ -128,6 +128,7 @@ def satellite(out, config, inputs):
                    if c["name"] == summary["control_area"]), None)
     if chosen:
         satellite_maps(out, config, summary, "control", {**config, "aoi": chosen})
+    coast_files(out, config, summary)
     if out.maps:
         out.json("maps/index.json", out.maps)
 
@@ -161,6 +162,41 @@ def satellite(out, config, inputs):
     if shorelines.exists():
         shutil.copy(shorelines, out.path("shorelines.geojson"))
     return summary
+
+
+def coast_files(out, config, summary):
+    """Sometimes-water layer, yearly spread and tide status, when coast-check was run."""
+    tables = config["paths"]["tables"] / "satellite"
+    mask = config["paths"]["maps"] / "coast_sometimes_water.npz"
+    if mask.exists():
+        grid = make_grid(config, "landsat")
+        write_png(out.path("maps/study_sometimes_water.png"), np.load(mask)["mask"].astype(np.uint8))
+        years = [summary["epochs"]["before"], summary["epochs"]["after"]]
+        out.maps.append({"id": "study_either_sometimes_water", "file": "maps/study_sometimes_water.png",
+                         "kind": "sometimes_water", "aoi": "study", "epoch": "either",
+                         "epoch_label": f"{years[0][0]}\u2013{years[0][1]} and {years[1][0]}\u2013{years[1][1]}",
+                         "sensor": "Landsat",
+                         "scene_dates": sorted({d for v in summary["scene_dates"].values() for d in v}),
+                         "pixel_size_m": grid.resolution, "crs": config["crs"],
+                         "bounds_latlon": latlon_bounds(grid.bounds, config["crs"])})
+    for name in ["coast_sometimes_water.csv", "coast_yearly_spread.csv"]:
+        if (tables / name).exists():
+            out.csv(name, pd.read_csv(tables / name))
+    if (tables / "coast_check.json").exists():
+        out.json("coast.json", json.loads((tables / "coast_check.json").read_text(encoding="utf-8")))
+
+
+def comparison_files(out, config, run_id):
+    """CanSat against satellite tables and summary written by the scales stage."""
+    folder = config["paths"]["tables"] / run_id
+    if not (folder / "comparison.json").exists():
+        return
+    out.json("comparison/summary.json", json.loads((folder / "comparison.json").read_text(encoding="utf-8")))
+    for source in C.COMPARISON_SOURCES:
+        for kind in ("agreement", "inside_pixels", "purity_summary"):
+            path = folder / f"{kind}_{source}.csv"
+            if path.exists():
+                out.csv(f"comparison/{kind}_{source}.csv", pd.read_csv(path))
 
 
 def study_area(out, config):
@@ -364,6 +400,7 @@ def run_export(results, scorecard, config, twin=None):
         photos(out, config, results)
         mosaic_files(out, results)
         cross_scale(out, config, results)
+        comparison_files(out, config, run_id)
     out.json("manifest.json", {
         "schema_version": C.SCHEMA_VERSION,
         "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

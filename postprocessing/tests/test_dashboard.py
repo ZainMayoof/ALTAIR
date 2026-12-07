@@ -27,7 +27,7 @@ def run(monkeypatch, folder, page):
 
 
 def text(app):
-    return " ".join(str(e.value) for kind in (app.markdown, app.error, app.title, app.success, app.info, app.header) for e in kind)
+    return " ".join(str(e.value) for kind in (app.markdown, app.error, app.title, app.success, app.info, app.header, app.subheader, app.warning) for e in kind)
 
 
 @pytest.mark.parametrize("page", PAGES)
@@ -106,3 +106,18 @@ def test_add_data_page_opens_before_any_results_exist(monkeypatch, tmp_path):
 def test_add_data_page_with_results(monkeypatch, tmp_path):
     app = run(monkeypatch, make_fixture(tmp_path / "full", None), "views/upload.py")
     assert "Add flight data" in text(app)
+
+
+def test_compare_page_shows_agreement_warning_and_gap(monkeypatch, tmp_path):
+    app = run(monkeypatch, make_fixture(tmp_path / "cmp", None), "views/compare.py")
+    page = text(app)
+    assert "agreement may be inflated" in page
+    assert "41 to 121 days" in page and "too few satellite pixels to compare" in page.lower()
+    assert "does not measure change" in page
+    assert "wider than the difference" in page
+
+
+def test_reclamation_page_shows_shallow_water_section(monkeypatch, tmp_path):
+    app = run(monkeypatch, make_fixture(tmp_path / "rec", None), "views/reclamation.py")
+    page = text(app)
+    assert "Shallow water and the tide" in page and "not measured: no tide table" in page

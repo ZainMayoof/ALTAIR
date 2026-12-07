@@ -177,6 +177,8 @@ like `IMG_ms81234.jpg`). Without one, the image has no height. Nothing is guesse
 | `surfaces`, `scales` | image classes, CanSat against satellite |
 | `twin-descent` | digital twin of the fall: predicted speed and time, fit to a real drop |
 | `satellite` | download and screen satellite scenes |
+| `index-check`, `coast-check` | index and water-mask check, sometimes-water and tide checks |
+| `mosaic` | composite of the descent frames |
 | `classify`, `change` | land classes, epochs, change, shorelines, control areas |
 | `scorecard`, `export`, `all` | success criteria and `outputs/dashboard/` |
 
@@ -327,6 +329,25 @@ are not confirmed on site.
 
 The old MCR estimate of 3.83 m/s now sits in `twin.descent.reference_speeds` beside
 the CDR target of 5 to 7.37 m/s; the two documents disagree and both are reported.
+
+## Commands on macOS and on Windows
+
+Both systems run the same Python commands. Only the environment and the paths differ.
+
+| Task | macOS | Windows (PowerShell) |
+|---|---|---|
+| Make the environment | `python3 -m venv .venv` | `py -m venv .venv` |
+| Activate it | `source .venv/bin/activate` | `.venv\Scripts\Activate.ps1` |
+| Install | `pip install -r requirements.txt` | `pip install -r requirements.txt` |
+| Run the tests | `pytest` | `pytest` |
+| Drop day quick-look | `python -m altair_post all --run <id>` | `python -m altair_post all --run <id>` |
+| Dashboard | `cd dashboard && streamlit run app.py` | `cd dashboard; streamlit run app.py` |
+| Record from the receiver | `python -m altair_post record --run <id>` (port like `/dev/cu.usbserial-...`) | same command (port like `COM3`) |
+| Label photo patches | `python -m altair_post label --run <id> --file <name>` | same command |
+| Labelling window | native macOS window, plain letter keys | Tk window, plain letter keys |
+
+Put the project in a folder that is not synced to iCloud on a Mac, and not inside a OneDrive folder
+on Windows.
 
 ## Things people have to do
 
