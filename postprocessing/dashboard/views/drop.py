@@ -15,7 +15,7 @@ if flight is None or frame is None:
 
 photos = [p for p in (data.get("images.json") or []) if p["file"]]
 drop = flight["flight_detected"] and flight["release_utc"]
-ui.head("The drop", f"Run {flight['run_id']}" if drop else "No drop in this run: ground readings only.",
+ui.head("The drop", f"Run {flight['run_id']}" if drop else "Ground readings only",
         "" if drop else ui.tag("not a flight", "No release or landing was detected.", "warn"))
 
 frame = frame.copy()
@@ -76,8 +76,6 @@ with main:
             ui.show_chart(ui_chart)
         else:
             ui.dots(shown.rename(columns={"clock": "clock"}), key, title, colour)
-    if drop and len(chosen or []):
-        st.caption("Shaded: descent. Gold line: scrubber. Every reading is a point; lines only join them.")
 
 with side:
     if not drop:
@@ -131,11 +129,10 @@ if drop:
     c1, c2 = st.columns([5, 7], gap="large")
     with c1:
         ui.strip([(f"{rate['value']:.2f}", "m/s", "measured" + ui.tag(f"± {rate['uncertainty']:.2f}",
-                  f"Straight-line fit, {rate['n']} readings.", "good")),
+                  f"Straight-line fit, {rate['n']} readings. Requirement 5 to 11 m/s; the MCR parachute estimate was 3.83 m/s, so the documents disagree.", "good")),
                   (f"{t_end:.1f}", "s", "descent time" + ui.tag("± 1 packet", "Release and landing are found to within "
                   "about one packet, roughly a second.", "warn"))])
         ui.band(rate["value"], 5, 11, 0, 14, "Descent rate against the 5 to 11 m/s requirement")
-        st.caption("Shaded: 5 to 11 m/s requirement (PDR). The parachute estimate in the MCR was 3.83 m/s: the two disagree.")
     with c2:
         ui.strip([("not measured" if height["value"] is None else f"{height['value']:.0f}", "" if height["value"] is None else "m",
                    "release height" + ui.tag("from pressure", "Pressure height above the landing point. Not yet checked against the tower's known height.", "warn")),

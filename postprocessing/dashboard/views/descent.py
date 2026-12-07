@@ -13,7 +13,7 @@ if state is None:
 descent, status = state["descent"], state["status"]
 tone = {"fit_supported": ("model fits this flight", "good"), "not_supported": ("model not supported", "bad")}.get(
     status, ("provisional", "warn"))
-ui.head("Descent model", "A simple drag model fitted to the measured fall, with what-if sliders.",
+ui.head("Descent model", "",
         ui.tag(*tone[:1], state["status_text"], tone[1])
         + ui.tag("not a simulation of the CanSat", "A curve fitted to the pressure-height record, in still air. "
                  "Mass, canopy size and Cd are not measured."))
@@ -46,7 +46,7 @@ with cols[0]:
     else:
         layers, legend = [], []
         base = alt.Chart(flight).encode(x=alt.X("t_s:Q", title="Seconds since release"))
-        layers.append(base.mark_circle(color=ui.HEIGHT_LINE, size=46).encode(
+        layers.append(base.mark_circle(color=ui.HEIGHT_LINE, size=54, stroke="white", strokeWidth=1.2).encode(
             y=alt.Y("height_m:Q", title="Height above landing point, m"),
             tooltip=[alt.Tooltip("t_s:Q", format=".1f"), alt.Tooltip("height_m:Q", format=".1f")]))
         if fit and show_model:
@@ -68,7 +68,6 @@ with cols[1]:
                   (f"{pick['fall_time_s']:.0f}", "s", "fall time"),
                   (f"{pick['images_at_target_rate']:.0f}", "", "images at 2 per second")])
         ui.band(speed, pdr[0], pdr[1], 0, 14, "Predicted speed against the PDR band")
-        st.caption(f"Shaded: PDR {pdr[0]:g} to {pdr[1]:g} m/s.")
     if fit:
         ui.strip([(f"{fit['terminal_speed_ms']:.2f}", "m/s", "measured and fitted" + ui.tag(
             f"± {fit['terminal_speed_halfwidth_ms']:.2f}", "95% range. Moving the release by one packet gives "
@@ -77,16 +76,15 @@ with cols[1]:
 if fit and show_residuals and has_flight:
     speeds = flight.dropna(subset=["speed_residual_ms"])
     limit = descent["residual_flag_ms"]
-    dots = alt.Chart(speeds).mark_circle(size=60).encode(
+    dots = alt.Chart(speeds).mark_circle(size=64, stroke="white", strokeWidth=1.2).encode(
         x=alt.X("t_s:Q", title="Seconds since release"), y=alt.Y("speed_residual_ms:Q", title="Measured minus model, m/s"),
         color=alt.condition(alt.datum.flagged, alt.value("#B0604A"), alt.value(ui.BLUE)),
         tooltip=["t_s", "speed_residual_ms", "flagged"])
     rule = alt.Chart(pd.DataFrame({"y": [-limit, limit]})).mark_rule(strokeDash=[4, 4], color=ui.MUTED).encode(y="y:Q")
     ui.show_chart((dots + rule).properties(height=170))
-    st.caption(f"{fit['flagged_samples']} of {fit['speed_samples']} speed samples flagged beyond ±{limit:g} m/s.")
 
 # ------------------------------------------------------------------ the two requirements disagree
-st.html("<h2>Which parachute speed?</h2>")
+st.html("<h2>Which parachute speed?" + ui.tag("documents disagree", "Bars: ranges in team documents. Navy line: measured. Gold dashed: your what-if.", "warn") + "</h2>")
 bars = [{"what": "PDR requirement", "lo": pdr[0], "hi": pdr[1]}]
 for key, r in refs.items():
     lo, hi = r.get("range_ms") or (r["speed_ms"], r["speed_ms"])
@@ -102,7 +100,6 @@ if fit:
 if grid is not None:
     marks.append(alt.Chart(pd.DataFrame({"v": [pick["terminal_speed_ms"]]})).mark_rule(color=ui.GOLD, strokeDash=[6, 3], strokeWidth=3).encode(x="v:Q"))
 ui.show_chart(alt.layer(rng, *marks).properties(height=36 * len(bars) + 40))
-st.caption("Bars: ranges in team documents. Navy: measured. Gold dashed: your what-if. The documents disagree with each other.")
 
 # ------------------------------------------------------------------ where it lands
 st.html("<h2>Where it could land</h2>")

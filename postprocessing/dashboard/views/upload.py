@@ -7,7 +7,7 @@ import ui
 from altair_post import intake
 from altair_post.config import load_config
 
-ui.head("Add a flight", "Team tools. Files from after the flight; live reception stays in Altair Mission Control.")
+ui.head("Add a flight", "Team tools")
 
 config = load_config(data.HERE.parent / "config.yaml")
 suggestion = "DROP-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -66,4 +66,3 @@ if st.button("Save and analyse", disabled=blocked, type="primary"):
         else:
             st.error("The files were saved but the analysis failed. The last lines say why.")
         st.code("\n".join(log.strip().splitlines()[-15:]) or "no output")
-st.caption("Processing a new run replaces the results on screen. Earlier runs stay in data/raw/runs.")

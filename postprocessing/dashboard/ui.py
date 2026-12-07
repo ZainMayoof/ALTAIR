@@ -39,17 +39,18 @@ CSS = f"""
   .head {{ display: flex; align-items: baseline; gap: 1.2rem; flex-wrap: wrap; margin: 0 0 .4rem; }}
   .head h1 {{ font: 600 2rem Montserrat, sans-serif; margin: 0; padding: 0; line-height: 1.15; color: {NAVY}; }}
   .head .line {{ color: {MUTED}; font-size: 1.02rem; margin: 0; max-width: 62ch; }}
+  .tags {{ display: flex; gap: 1.2rem; flex-wrap: wrap; }}
+  .tags .tag {{ margin-left: 0; }}
+  [data-testid="stElementToolbar"] {{ display: none; }}
   .stMain h2, .stMain h3 {{ font-family: Montserrat, sans-serif; letter-spacing: -.005em; }}
   .stMain h2 {{ font-size: 1.15rem; margin: 1.6rem 0 .5rem; padding: 0; }}
 
   /* tags: a caveat that sits beside the number it qualifies. Hover or focus for the long form. */
-  .tag {{ display: inline-block; font-size: .72rem; line-height: 1; padding: .28rem .5rem; border-radius: 2px;
-         font-weight: 600; letter-spacing: .02em; cursor: help; vertical-align: middle; margin-left: .35rem;
-         background: #EEF1F6; color: {MUTED}; border: 1px solid {RULE}; }}
-  .tag.warn {{ background: #FFF4DC; color: #6B4A00; border-color: #EBCB85; }}
-  .tag.bad {{ background: #FBE9E5; color: #7A2E1C; border-color: #E5B4A8; }}
-  .tag.good {{ background: #E3F3EF; color: #145A4C; border-color: #A9D6CB; }}
-  .tag.synth {{ background: {GOLD}; color: {NIGHT}; border-color: {GOLD}; }}
+  .tag {{ margin-left: .7rem; font: 600 .82rem Montserrat, sans-serif; color: {MUTED}; cursor: default; white-space: nowrap; }}
+  .tag.warn {{ color: #A26A00; }}
+  .tag.bad {{ color: #B0432B; }}
+  .tag.good {{ color: #1F7A68; }}
+  .tag.synth {{ color: #A26A00; margin: 0 0 .3rem; letter-spacing: .06em; text-transform: uppercase; font-size: .74rem; }}
 
   /* figures: plain numbers separated by hairlines, no boxes */
   .figs {{ display: flex; flex-wrap: wrap; gap: 1.2rem 0; margin: 1.4rem 0 .4rem; }}
@@ -59,7 +60,7 @@ CSS = f"""
   .figs .n small {{ font-size: 1.05rem; font-weight: 500; color: {MUTED}; margin-left: .3rem; letter-spacing: 0; }}
   .figs .l {{ color: {MUTED}; font-size: .92rem; margin-top: .45rem; max-width: 24ch; }}
   .figs.sm .n {{ font-size: 2.2rem; }}
-  .sentence {{ font: 500 1.35rem/1.45 Montserrat, sans-serif; color: {NAVY}; max-width: 44ch; margin: 1.2rem 0 0; }}
+  .sentence {{ font: 500 1.35rem/1.45 Montserrat, sans-serif; color: {NAVY}; max-width: 62ch; margin: 1.4rem 0 .6rem; }}
   .sentence b {{ font-weight: 700; border-bottom: 3px solid {GOLD}; }}
 
   .band {{ position: relative; height: 10px; background: {RULE}; margin: .9rem 0 .3rem; border-radius: 1px; max-width: 720px; }}
@@ -82,6 +83,7 @@ CSS = f"""
   .read div span {{ color: {MUTED}; font-size: .85rem; }}
 
   [data-testid="stSidebar"] {{ border-right: 0; }}
+  [data-testid="stSidebarHeader"] {{ background: {NIGHT}; box-shadow: -4rem 0 0 {NIGHT}, 4rem 0 0 {NIGHT}; height: 3.75rem; margin-bottom: 1.2rem; padding: 0 0 0 .2rem; }}
   [data-testid="stSidebar"] h3 {{ color: {BLUE}; font: 700 .78rem Montserrat, sans-serif; letter-spacing: .08em; text-transform: uppercase; }}
   [data-testid="stSidebar"] label p {{ font-size: .88rem; }}
   [data-testid="stSidebar"] [data-testid="stBaseButton-pills"],
@@ -123,7 +125,7 @@ def tag(text, tip="", tone=""):
 
 def head(title, line="", tags=""):
     """Page title, one line, and tags. Nothing else belongs above the controls."""
-    st.html(f"<div class='head'><h1>{escape(title)}</h1><p class='line'>{escape(line)}</p>{tags}</div>")
+    st.html(f"<div class='head'><h1>{escape(title)}</h1><p class='line'>{escape(line)}</p><span class='tags'>{tags}</span></div>")
 
 
 def help_popover(text):
@@ -147,6 +149,8 @@ def png_uri(image):
 
 def swipe(left, right, left_label, right_label, height=520, pixelated=False, fit="contain", key=None):
     """key: pass something that changes whenever the pictures do, so the page is not rebuilt on every click."""
+    if fit == "contain" and getattr(left, "width", 0):
+        height = int(min(height, max(300, 940 * left.height / left.width)))
     build = _swipe_cached if key is not None else _swipe_html
     st.iframe(build(left, right, left_label, right_label, height, pixelated, fit, key), height=height + 4)
 
@@ -154,7 +158,7 @@ def swipe(left, right, left_label, right_label, height=520, pixelated=False, fit
 def _swipe_html(left, right, left_label, right_label, height, pixelated, fit, key):
     """Two PIL images stacked, with a handle that reveals one or the other. Works offline."""
     render = "pixelated" if pixelated else "auto"
-    bg = "#101C36" if fit == "cover" else "#F2F4F8"
+    bg = "#101C36" if fit == "cover" else "#FFFFFF"
     uri = png_uri if pixelated else (lambda im: jpeg_uri(np.asarray(im.convert("RGB"))))
     html = f"""
 <style>
@@ -347,7 +351,7 @@ def smooth(image, width):
 def cursor_chart(frame, x, y, title, colour, at, height=150, band=None):
     """A line with hover read-out and a rule at the scrubber position `at`."""
     base = alt.Chart(frame.dropna(subset=[y])).encode(x=alt.X(f"{x}:Q", title=None, axis=alt.Axis(grid=False)))
-    line = base.mark_line(color=colour, strokeWidth=1.8, interpolate="monotone").encode(
+    line = base.mark_line(color=colour, strokeWidth=1.8, interpolate="linear").encode(
         y=alt.Y(f"{y}:Q", title=title, scale=alt.Scale(zero=False)))
     hover = alt.selection_point(fields=[x], nearest=True, on="pointerover", empty=False, clear="pointerout")
     dots = base.mark_circle(color=colour, size=36).encode(
@@ -416,3 +420,33 @@ def focus_picture(base, focus, accent=None):
         edge = focus * (1 - focus) * 4
         out = out * (1 - 0.9 * edge[..., None]) + np.array(rgb(accent)) * 0.9 * edge[..., None]
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+
+
+def area_lines(frame, names, height=380, labels=True):
+    """Yearly area of each surface: clean lines, a soft band for the 95% range, a marker only under the pointer."""
+    frame = frame.copy()
+    frame["Surface"] = frame["class"].map(contracts.CLASS_LABELS)
+    labels_ = [contracts.CLASS_LABELS[n] for n in names]
+    colour = alt.Color("Surface:N", legend=None, scale=alt.Scale(
+        domain=labels_, range=[contracts.CLASS_COLOURS[n] for n in names]))
+    base = alt.Chart(frame).encode(
+        x=alt.X("year:Q", title=None, axis=alt.Axis(format="d", grid=False, tickCount=8),
+                scale=alt.Scale(zero=False, nice=False, padding=140 if labels else 10)), color=colour)
+    hover = alt.selection_point(fields=["year"], nearest=True, on="pointerover", empty=False, clear="pointerout")
+    layers = [
+        base.mark_area(opacity=.14, interpolate="linear").encode(y=alt.Y("ci_low:Q", title="Hectares"), y2="ci_high:Q"),
+        base.mark_line(strokeWidth=2.4, interpolate="linear").encode(y="area_ha:Q"),
+        base.mark_rule(color="#98A3B8", strokeWidth=1).encode(
+            x="year:Q", opacity=alt.condition(hover, alt.value(.8), alt.value(0))).transform_filter(hover),
+        base.mark_circle(size=70, stroke="white", strokeWidth=1.5).encode(
+            y="area_ha:Q", opacity=alt.condition(hover, alt.value(1), alt.value(0)),
+            tooltip=[alt.Tooltip("year:Q", title="Year", format="d"), "Surface:N",
+                     alt.Tooltip("area_ha:Q", title="Hectares", format=",.0f"),
+                     alt.Tooltip("ci_low:Q", title="Low", format=",.0f"), alt.Tooltip("ci_high:Q", title="High", format=",.0f")]
+        ).add_params(hover),
+    ]
+    if labels:
+        last = frame[frame["year"] == frame["year"].max()]
+        layers.append(alt.Chart(last).mark_text(align="left", dx=8, fontWeight="bold", fontSize=13).encode(
+            x="year:Q", y="area_ha:Q", text="Surface:N", color=colour))
+    return alt.layer(*layers).properties(height=height)

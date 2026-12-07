@@ -53,8 +53,9 @@ if classes_b is None or classes_a is None:
 epoch_b, epoch_a = classes_b[0]["epoch_label"], classes_a[0]["epoch_label"]
 provisional = "provisional" in epoch_a
 ui.head("Reclamation", f"{epoch_b.replace(' (provisional)', '')} against {epoch_a.replace(' (provisional)', '')}",
-        ui.tag("epochs provisional", "The before and after periods have not been approved yet.", "warn")
-        if provisional else "")
+        (ui.tag("epochs provisional", "The before and after periods have not been approved yet.", "warn") if provisional else "")
+        + ui.tag("accuracy not measured", "Classes come from a random forest trained on ESA WorldCover labels. The 95% ranges "
+                 "cover which satellite scenes were used, not classification error. Built-up versus bare ground is the least reliable split.", "warn"))
 
 # ------------------------------------------------------------------ the map
 focus_mask = None
@@ -101,8 +102,6 @@ ui.swipe(render(classes_b, colour_b), render(classes_a, colour_a), epoch_b.split
          height=640, pixelated=False)
 if layer == "classes":
     ui.class_key([n for n in SAT if n in keep] or SAT)
-if pick != "None":
-    st.caption(f"Showing only pixels that went {pick.split('  (')[0].lower()}. Choose None to clear.")
 
 # ------------------------------------------------------------------ numbers
 left, right = st.columns([6, 5], gap="large")
@@ -111,24 +110,9 @@ with left:
     if series is None or not (series["aoi"] == area).any():
         st.write("Not produced yet.")
     else:
-        frame = series[series["aoi"] == area].copy()
-        frame["Surface"] = frame["class"].map(contracts.CLASS_LABELS)
-        frame = frame[frame["class"].isin(keep or SAT)]
+        frame = series[(series["aoi"] == area) & series["class"].isin(keep or SAT)]
         names = [n for n in SAT if n in set(frame["class"])]
-        colour = alt.Color("Surface:N", scale=alt.Scale(domain=[contracts.CLASS_LABELS[n] for n in names],
-                                                         range=[contracts.CLASS_COLOURS[n] for n in names]), legend=None)
-        base = alt.Chart(frame).encode(
-            x=alt.X("year:Q", title=None, scale=alt.Scale(zero=False, nice=False, padding=8),
-                    axis=alt.Axis(format="d", grid=False)), color=colour)
-        hover = alt.selection_point(fields=["year"], nearest=True, on="pointerover", empty=False, clear="pointerout")
-        dots = base.mark_circle(size=46).encode(
-            y=alt.Y("area_ha:Q", title="Hectares"),
-            opacity=alt.condition(hover, alt.value(1), alt.value(.8)),
-            tooltip=[alt.Tooltip("year:Q", title="Year", format="d"), "Surface:N",
-                     alt.Tooltip("area_ha:Q", title="Hectares", format=",.0f"),
-                     alt.Tooltip("n_scenes:Q", title="Scenes")]).add_params(hover)
-        bands = base.mark_errorbar(thickness=1.3).encode(y="ci_low:Q", y2="ci_high:Q")
-        ui.show_chart((bands + dots).properties(height=300))
+        ui.show_chart(ui.area_lines(frame, names, height=300, labels=False))
 with right:
     st.markdown("**What turned into what** (hectares)")
     if matrix is None or not (matrix["aoi"] == area).any():
@@ -199,7 +183,3 @@ with st.expander("Satellite scenes used"):
         st.write(f"**{entry['epoch_label']}**: {len(entry['scene_dates'])} {entry['sensor']} scenes, "
                  f"{entry['pixel_size_m']:g} m pixels.")
         st.caption(", ".join(entry["scene_dates"]))
-ui.help_popover("**Classes** come from a random forest trained on ESA WorldCover labels, applied to "
-                "median Landsat images of each period. The 95% ranges cover which scenes were used, not "
-                "classification error, which has not been measured against hand-labelled points. "
-                "Telling built-up from bare ground apart is much less reliable than telling land from water.")
