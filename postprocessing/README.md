@@ -5,6 +5,19 @@ here, where `config.yaml` is. The flight firmware is in `../Code/`.
 
 Python pipeline for our CanSat drop data and the satellite land reclamation study.
 
+## Two different dashboards
+
+| | Altair Mission Control | This results dashboard |
+|---|---|---|
+| Where | `Altair_Mission_Control/` on the `mission-control` branch | `postprocessing/dashboard/` on `add-postprocessing` |
+| When | during the flight | after the flight |
+| Input | the ground-station USB port, live | files: the Mission Control ZIP, telemetry CSVs, SD log, photos |
+| Job | show and record packets as they arrive, export the session | analyse the saved files and present the mission: descent, drop photos, reclamation, comparison, digital twin |
+| Analysis | none | all of it, done by this pipeline, never by the dashboard |
+
+This pipeline does not take the radio signal live. Record the flight in Altair Mission Control,
+export the session ZIP, and give that file to this pipeline (see Drop day).
+
 ## Setup (once)
 
 ```bash
@@ -49,7 +62,10 @@ alphabetical order.
 
 See `dashboard/README.md`.
 
-## Picking up the CanSat signal
+## Picking up the CanSat signal (optional, older route)
+
+Altair Mission Control now does the live recording. The command below still works as a plain
+serial logger if you have no Mission Control running, but the intended path is the ZIP export.
 
 ```bash
 python -m altair_post record --run <run_id>     # Ctrl+C after landing
@@ -139,9 +155,10 @@ processes every run.
 
 ## Drop day
 
-1. Record the radio signal (next section), or make `data/raw/runs/<run_id>/` and
-   copy in the files below. Keep our own copy: Mission Control deletes sessions
-   after 14 days.
+1. Record the flight in Altair Mission Control, then export the session ZIP. Either open the
+   dashboard's **Add data** tab and drop the ZIP in, or make `data/raw/runs/<run_id>/` and unzip
+   it there. Keep our own copy of the ZIP. (Hexstar's Mission Control deletes sessions after
+   14 days; ours keeps them in its own database.)
 2. Fill in `flight_log.yaml` (copy `templates/flight_log.example.yaml`).
 3. Run `python -m altair_post all --run <run_id>`.
 4. Look at `outputs/figures/<run_id>/` (`height.png`, `contact_sheet.png`) and
@@ -149,13 +166,23 @@ processes every run.
 
 | File or folder | What it is |
 |---|---|
-| `telemetry.csv` | Mission Control export |
-| `session.json` | Mission Control session (kept off GitHub: personal details) |
+| `telemetry.csv` | Altair Mission Control export (counter, onboard clock, RSSI, camera counts) or the Hexstar export. The format is detected from the header |
+| `mission.json`, `events.json` | Altair Mission Control session record (launch pressure baseline) and operator markers |
+| `raw_serial.log` | Altair Mission Control raw serial log, kept, not read |
+| `session.json` | Hexstar session (kept off GitHub: personal details) |
 | `sd_log.csv` | onboard log, preferred if present |
 | `serial.txt` | raw serial or LoRa lines, as saved by `record` |
 | `flight_log.yaml` | release height, times, camera, reference readings, clock sync |
-| `images/`, `thumbnails/` | camera files and previews received over radio |
+| `images/`, `thumbnails/` | camera files, and previews received over radio (the Altair ZIP holds them as `thumbnails/<boot>_<image>.jpg`) |
 | `images_manifest.csv` | optional: `file,capture_time_utc,time_source,time_uncertainty_s` |
+
+What the Altair Mission Control export adds: a packet counter, so packet delivery (success
+criterion S5) is measured exactly instead of estimated; an onboard clock (`flight_ms`), used for
+spacing between packets when the board did not reset; RSSI and SNR; and the camera's saved and
+failed image counts. A board reset is not counted as packet loss. `time_utc` in that file is the
+laptop's arrival time, not the sensor time. The launch pressure baseline and operator markers it
+records are shown in the flight summary for comparison only; detection still uses the pressure
+and acceleration data.
 
 Only one telemetry file is required. Anything missing is reported as
 `not measured`. Files in `data/raw/` are never changed.

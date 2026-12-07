@@ -3,6 +3,10 @@
 Shows what the pipeline wrote to `outputs/dashboard/`. It computes no results
 itself, and it works with Wi-Fi off.
 
+This is the after-the-flight results dashboard. It is not Altair Mission Control (the live
+ground-station app on the `mission-control` branch) and it does not read the radio. Drop the
+Mission Control session ZIP into its **Add data** tab, or run the pipeline on a run folder.
+
 ## Install once
 
 From the repository folder, in the pipeline's environment:

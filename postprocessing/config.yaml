@@ -132,6 +132,8 @@ ingest:
   sd_log_files: [sd_log.csv]
   mission_control_files: [telemetry.csv]
   serial_files: [serial.txt, serial.log]
+  # telemetry.csv from Altair Mission Control (columns received_at, sequence, flight_ms, ...) is
+  # detected from its header; no setting is needed for it.
   # Order of the values inside the packet, as printed by printTelemetry() in
   # Code/CANSAT.ino (ZainMayoof/ALTAIR): gyro before acceleration, humidity near the
   # end, then the radio id (always 9 over LoRa, absent over USB). This is the source
@@ -143,6 +145,9 @@ ingest:
   # so a packet in another order is not silently mislabelled. The raw line is kept.
   serial_pressure_hpa: [300, 1100]
   session_file: session.json
+  mission_file: mission.json       # Altair Mission Control export: name, start, end, launch pressure baseline
+  events_file: events.json         # Altair Mission Control export: operator markers (armed, release, landing)
+  raw_serial_file: raw_serial.log  # Altair Mission Control export: kept, not read
   flight_log_file: flight_log.yaml
   images_dir: images
   thumbnails_dir: thumbnails

@@ -18,7 +18,7 @@ from .provenance import write_meta
 
 # Extra columns kept after the contract columns. Empty if the source lacks them.
 EXTRA = ["battery_percent_raw", "lat_raw", "lon_raw", "radio_id", "heading_deg",
-         "image_count", "battery_v"]
+         "image_count", "battery_v", "boot", "flight_ms", "flags", "images_failed"]
 
 MISSION_CONTROL_NAMES = {
     "temperature": "temp_c", "humidity": "rh_pct", "pressure": "pressure_hpa",
@@ -27,6 +27,15 @@ MISSION_CONTROL_NAMES = {
     "longitude": "lon", "batteryVoltage": "rail_5v",
     "batteryPercent": "battery_percent_raw", "packet_no": "packet_id",
 }
+# Export of our own Altair Mission Control (Altair_Mission_Control on the mission-control branch),
+# firmware v1.2. Columns follow protocol.py there. team is the CanSat id (9).
+ALTAIR_NAMES = {
+    "temperature": "temp_c", "humidity": "rh_pct", "pressure": "pressure_hpa",
+    "altitude": "alt_firmware_m", "ax": "ax_g", "ay": "ay_g", "az": "az_g",
+    "gx": "gx_dps", "gy": "gy_dps", "gz": "gz_dps", "latitude": "lat",
+    "longitude": "lon", "vcc": "rail_5v", "team": "radio_id", "images_saved": "image_count",
+}
+ALTAIR_REQUIRED = ["received_at", "sequence", "boot", "flight_ms", "pressure", "temperature"]
 SD_NAMES = {
     "packet_no": "packet_id", "temp_C": "temp_c", "humidity_%": "rh_pct",
     "pressure_hPa": "pressure_hpa", "altitude_m": "alt_firmware_m", "ax": "ax_g",
@@ -54,6 +63,59 @@ def read_mission_control(path):
     table = raw.rename(columns=MISSION_CONTROL_NAMES)
     table["time_utc"] = pd.to_datetime(table.pop("time"), utc=True, format="ISO8601")
     return table
+
+
+def is_altair_export(path):
+    """True if this telemetry.csv came from Altair Mission Control rather than Hexstar."""
+    header = pd.read_csv(path, nrows=0).columns
+    return "sequence" in header and "received_at" in header
+
+
+def read_altair_mission_control(path):
+    """Altair Mission Control export. Gives a real packet counter and an onboard clock.
+
+    time_utc is when the receiving laptop got the packet (its clock), not when the sensor read.
+    t_rel_s uses the onboard flight_ms when there is one boot, so spacing between packets does
+    not include radio delay. After a reset (several boots) the laptop's receive time is used.
+    packet_id is the firmware sequence, continued across a reset so a reset is not counted as loss.
+    """
+    raw = pd.read_csv(path)
+    _require(raw, ALTAIR_REQUIRED, path)
+    raw = raw.drop_duplicates(subset=["boot", "sequence"]).sort_values(["received_at"], kind="stable")
+    table = raw.rename(columns=ALTAIR_NAMES)
+    table["time_utc"] = pd.to_datetime(table.pop("received_at"), unit="s", utc=True)
+    boots = table["boot"].nunique()
+    if boots == 1:
+        table["t_rel_s"] = (table["flight_ms"] - table["flight_ms"].min()) / 1000.0
+    offset, ids = 0, pd.Series(index=table.index, dtype=float)
+    for boot, part in table.groupby("boot", sort=False):
+        ids.loc[part.index] = part["sequence"] + offset
+        offset += int(part["sequence"].max()) + 1
+    table["packet_id"] = ids
+    table.attrs["boots"] = boots
+    return table
+
+
+def read_telemetry_csv(path):
+    """(table, source name) for a telemetry.csv of either known format."""
+    if is_altair_export(path):
+        return read_altair_mission_control(path), "altair_mission_control"
+    return read_mission_control(path), "mission_control"
+
+
+def read_mission_file(folder, names):
+    """What the Altair Mission Control export says about the session. Counts and markers only."""
+    info = {}
+    path = folder / names["mission_file"]
+    if path.exists():
+        found = json.loads(path.read_text(encoding="utf-8"))
+        info.update(name=found.get("name"), started=found.get("started"), ended=found.get("ended"),
+                    baseline_hpa=found.get("baseline"))
+    events = folder / names["events_file"]
+    if events.exists():
+        info["events"] = [{"at": e["at"], "kind": e["kind"], "detail": e.get("detail", "")}
+                          for e in json.loads(events.read_text(encoding="utf-8"))]
+    return info or None
 
 
 def read_sd_log(path, flight_log):
@@ -180,7 +242,8 @@ def load_run(run_id, config):
     if sd:  # preferred: nothing is lost in the radio link
         source, path, table = "sd_log", sd, read_sd_log(sd, flight_log)
     elif radio:
-        source, path, table = "mission_control", radio, read_mission_control(radio)
+        table, source = read_telemetry_csv(radio)
+        path = radio
     elif serial:
         source, path = "serial_lines", serial
         table = read_serial(serial, names["serial_fields"], names["serial_pressure_hpa"])
@@ -197,7 +260,11 @@ def load_run(run_id, config):
         session_packets = session.get("telemetryCount")
         inputs.append(session_path)
 
+    mission = read_mission_file(folder, names)
+    if mission:
+        inputs += [p for p in (folder / names["mission_file"], folder / names["events_file"]) if p.exists()]
     info = {
+        "mission_control": mission,
         "run_id": run_id,
         "source": source,
         "inputs": inputs,

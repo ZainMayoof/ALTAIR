@@ -14,7 +14,7 @@ def radio_log(info, config):
     folder = config["paths"]["runs"] / info["run_id"]
     for name in config["ingest"]["mission_control_files"]:
         if (folder / name).exists():
-            return ingest.tidy(ingest.read_mission_control(folder / name), info["run_id"],
+            return ingest.tidy(ingest.read_telemetry_csv(folder / name)[0], info["run_id"],
                                config["timezone"])
     return None
 

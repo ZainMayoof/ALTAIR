@@ -9,9 +9,10 @@ from altair_post.config import load_config
 
 ui.shore()
 st.title("Add flight data")
-st.write("Drop the files from a drop here. They are saved as a new run on this computer and "
-         "the pipeline then analyses them. Nothing is sent anywhere else, and an existing run "
-         "is never overwritten.")
+st.write("Drop the files from a drop here. This page works on files after the flight and does not "
+         "read the radio: live reception stays in Altair Mission Control. The files are saved as a new "
+         "run on this computer and the pipeline then analyses them. Nothing is sent anywhere else, "
+         "and an existing run is never overwritten.")
 
 config = load_config(data.HERE.parent / "config.yaml")
 st.markdown("**Run name**")
@@ -21,7 +22,11 @@ problem = intake.check_run_id(run_id, config)
 if problem:
     st.error(problem)
 
-st.markdown("**Telemetry** (give the one you have; the SD log is preferred when both are there)")
+st.markdown("**Altair Mission Control export** (the ZIP from the Missions page: telemetry, session record, "
+            "markers and thumbnails in one file)")
+mission_zip = st.file_uploader(intake.KINDS["mission_zip"], type=["zip"], key="mission_zip")
+
+st.markdown("**Or telemetry files** (give the one you have; the SD log is preferred when both are there)")
 left, right = st.columns(2, gap="large")
 with left:
     telemetry = st.file_uploader(intake.KINDS["telemetry"], type=["csv"], key="telemetry")
@@ -37,7 +42,7 @@ images = st.file_uploader(intake.KINDS["image"] + "s", type=[e.lstrip(".") for e
                           config["intake"]["image_extensions"]], accept_multiple_files=True, key="image")
 
 uploads = [(kind, f.name, f.getvalue()) for kind, f in
-           [("telemetry", telemetry), ("sd_log", sd_log), ("serial", serial), ("session", session),
+           [("mission_zip", mission_zip), ("telemetry", telemetry), ("sd_log", sd_log), ("serial", serial), ("session", session),
             ("flight_log", flight_log), ("manifest", manifest)] if f is not None]
 uploads += [("image", f.name, f.getvalue()) for f in images or []]
 
@@ -60,9 +65,9 @@ if images:
     if len(images) > config["intake"]["max_images"]:
         blocked = True
         st.error(f"more than {config['intake']['max_images']} images")
-if not any(k in ("telemetry", "sd_log", "serial") for k, _, _ in uploads) and uploads:
+if not any(k in ("mission_zip", "telemetry", "sd_log", "serial") for k, _, _ in uploads) and uploads:
     blocked = True
-    st.error("A run needs a telemetry file: the Mission Control CSV, the SD log or the serial lines.")
+    st.error("A run needs telemetry: the Mission Control ZIP or CSV, the SD log or the serial lines.")
 
 if st.button("Save and analyse", disabled=blocked, type="primary"):
     try:

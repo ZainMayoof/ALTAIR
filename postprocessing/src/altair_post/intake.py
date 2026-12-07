@@ -12,6 +12,7 @@ import json
 import re
 import shutil
 import tempfile
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -31,6 +32,11 @@ KINDS = {
     "flight_log": "Flight log written by the team (YAML)",
     "manifest": "Image capture times (CSV, optional)",
     "image": "Image from the CanSat camera",
+    "mission_zip": "Altair Mission Control session export (ZIP)",
+    "mission": "Mission Control session record (mission.json)",
+    "events": "Mission Control operator markers (events.json)",
+    "raw_serial": "Mission Control raw serial log (kept, not read)",
+    "thumbnail": "Thumbnail received over radio",
 }
 
 
@@ -46,6 +52,42 @@ def check_run_id(run_id, config):
 def safe_name(name):
     """The file name only: no folders, so an upload cannot write outside its run folder."""
     return Path(str(name).replace("\\", "/")).name
+
+
+ZIP_FILES = {"telemetry.csv": "telemetry", "mission.json": "mission", "events.json": "events",
+             "raw_serial.log": "raw_serial"}
+
+
+def expand_mission_zip(data, config):
+    """The files of an Altair Mission Control export as (kind, name, bytes) uploads.
+
+    Only the known file names and thumbnails/*.jpg are taken. Names are reduced to a plain file
+    name, and the total unpacked size is checked first, so a hostile zip cannot write elsewhere
+    or fill the disk. Raises ValueError for anything that is not such an export.
+    """
+    limit = config["intake"]["max_file_mb"] * 1024 * 1024
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as error:
+        raise ValueError("not a ZIP file") from error
+    with archive:
+        members = [m for m in archive.infolist() if not m.is_dir()]
+        if sum(m.file_size for m in members) > limit:
+            raise ValueError(f"unpacks to more than {config['intake']['max_file_mb']} MB")
+        found = []
+        for member in members:
+            parts = member.filename.replace("\\", "/").split("/")
+            name = safe_name(member.filename)
+            if parts[0] == "thumbnails" and len(parts) == 2 and Path(name).suffix.lower() in config["intake"]["image_extensions"]:
+                found.append(("thumbnail", name, archive.read(member)))
+            elif len(parts) == 1 and name in ZIP_FILES:
+                found.append((ZIP_FILES[name], name, archive.read(member)))
+        kinds = [k for k, _, _ in found]
+        if "telemetry" not in kinds:
+            raise ValueError("no telemetry.csv inside: is this an Altair Mission Control export?")
+        if len(found) and len([k for k in kinds if k != "thumbnail"]) != len(set(k for k in kinds if k != "thumbnail")):
+            raise ValueError("the same file appears twice")
+        return found
 
 
 def inspect_upload(kind, name, data, config):
@@ -65,7 +107,26 @@ def inspect_upload(kind, name, data, config):
 
 
 def _inspect(kind, name, data, config):
-    if kind == "image":
+    if kind == "mission_zip":
+        found = expand_mission_zip(data, config)
+        bad = [(n, inspect_upload(k, n, d, config)) for k, n, d in found]
+        bad = [(n, r) for n, r in bad if not r["ok"]]
+        if bad:
+            raise ValueError("; ".join(f"{n}: {', '.join(r['problems'])}" for n, r in bad))
+        thumbs = sum(k == "thumbnail" for k, _, _ in found)
+        return f"{len(found) - thumbs} files and {thumbs} thumbnails inside"
+    if kind == "mission":
+        found = json.loads(data.decode("utf-8"))
+        if not isinstance(found, dict) or "started" not in found:
+            raise ValueError("not a Mission Control session record")
+        return f"session {found.get('name')}"
+    if kind == "events":
+        if not isinstance(json.loads(data.decode("utf-8")), list):
+            raise ValueError("expected a list of markers")
+        return "operator markers"
+    if kind == "raw_serial":
+        return "raw serial log"
+    if kind in ("image", "thumbnail"):
         if Path(name).suffix.lower() not in config["intake"]["image_extensions"]:
             raise ValueError("not a .jpg, .jpeg or .png file")
         if cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) is None:
@@ -98,7 +159,11 @@ def _inspect(kind, name, data, config):
                 raise ValueError("the manifest needs a 'file' column")
             return f"{len(frame)} images listed"
         if kind == "telemetry":
-            table = ingest.read_mission_control(path)
+            table, source = ingest.read_telemetry_csv(path)
+            if source == "altair_mission_control":
+                got = table["time_utc"]
+                return (f"Altair Mission Control export, {len(table):,} packets with counter, "
+                        f"{got.min():%Y-%m-%d %H:%M:%S} to {got.max():%H:%M:%S} UTC (laptop clock)")
         else:
             table = ingest.read_sd_log(path, {})
     rows = len(table)
@@ -118,6 +183,14 @@ def target_name(kind, name, config):
         return Path(names["serial_files"][0])
     if kind == "session":
         return Path(names["session_file"])
+    if kind == "mission":
+        return Path(names["mission_file"])
+    if kind == "events":
+        return Path(names["events_file"])
+    if kind == "raw_serial":
+        return Path(names["raw_serial_file"])
+    if kind == "thumbnail":
+        return Path(names["thumbnails_dir"]) / safe_name(name)
     if kind == "flight_log":
         return Path(names["flight_log_file"])
     if kind == "manifest":
@@ -136,10 +209,12 @@ def save_run(run_id, uploads, config):
         raise ValueError(problem)
     if not uploads:
         raise ValueError("no files to save")
-    images = [u for u in uploads if u[0] == "image"]
+    uploads = [part for kind, name, data in uploads
+               for part in (expand_mission_zip(data, config) if kind == "mission_zip" else [(kind, name, data)])]
+    images = [u for u in uploads if u[0] in ("image", "thumbnail")]
     if len(images) > config["intake"]["max_images"]:
         raise ValueError(f"{len(images)} images is more than the limit of {config['intake']['max_images']}")
-    singles = [u[0] for u in uploads if u[0] != "image"]
+    singles = [u[0] for u in uploads if u[0] not in ("image", "thumbnail")]
     if len(singles) != len(set(singles)):
         raise ValueError("only one file of each kind can go in a run")
     for kind, name, data in uploads:

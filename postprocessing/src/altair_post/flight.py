@@ -238,6 +238,25 @@ def requirement_text(rate, config):
             f"({estimate} m/s is below the PDR minimum)."]
 
 
+def mission_control_lines(info):
+    """What Altair Mission Control recorded about the session, if the run came from it."""
+    lines = []
+    if info["source"] == "altair_mission_control":
+        lines.append("- Time basis: onboard flight_ms when the board did not reset, otherwise the "
+                     "receiving laptop's clock (arrival time, not sensor time)")
+    found = info.get("mission_control")
+    if found:
+        base = found.get("baseline_hpa")
+        lines.append("- Launch pressure baseline set in Mission Control: "
+                     + ("not set" if base is None else f"{base:.2f} hPa"))
+        marks = [e for e in found.get("events", []) if e["kind"] in ("armed", "release", "landing", "recovery", "mark")]
+        if marks:
+            lines.append("- Operator markers: " + ", ".join(
+                f"{e['kind']} at {pd.to_datetime(e['at'], unit='s', utc=True):%H:%M:%S} UTC" for e in marks)
+                + " (laptop clock; shown for comparison, not used for detection)")
+    return lines
+
+
 def report_text(info, result, config, version):
     def show(v, unit=""):
         return "not measured" if v is None else f"{v:.2f}{unit}" if isinstance(v, float) else str(v)
@@ -249,6 +268,7 @@ def report_text(info, result, config, version):
              f"- Landing: {show(result['landing_utc'])}",
              f"- Height at release above landing point: "
              f"{show(result['release_height_m']['value'], ' m')}"]
+    lines += mission_control_lines(info)
     if result["detected"]:
         support = result["accel_support"] or {}
         ground = result["ground"] or {}

@@ -111,3 +111,56 @@ def test_dropped_files_run_through_the_whole_pipeline(config):
 def test_a_run_that_cannot_be_analysed_is_reported(config):
     ok, log = intake.process_run("DOES-NOT-EXIST", config)
     assert not ok and "error" in log
+
+
+MC_ZIP = __import__("pathlib").Path(__file__).parent / "data" / "altair_mission_control_demo_SYNTHETIC.zip"
+
+
+def make_zip(files):
+    import io
+    import zipfile
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return out.getvalue()
+
+
+def test_mission_control_zip_is_described_and_saved(config):
+    data = MC_ZIP.read_bytes()
+    checked = intake.inspect_upload("mission_zip", "altair-1.zip", data, config)
+    assert checked["ok"], checked
+    assert "files and 0 thumbnails" in checked["summary"]
+    folder = intake.save_run("MC-1", [("mission_zip", "altair-1.zip", data)], config)
+    names = sorted(p.name for p in folder.iterdir())
+    assert {"telemetry.csv", "mission.json", "events.json", "raw_serial.log"} <= set(names)
+
+
+def test_zip_with_thumbnails_and_nothing_unexpected(config):
+    data = make_zip({"telemetry.csv": MC_ZIP and __import__("zipfile").ZipFile(MC_ZIP).read("telemetry.csv"),
+                     "thumbnails/1_3.jpg": png(), "../../evil.txt": b"x", "other.exe": b"x"})
+    folder = intake.save_run("MC-2", [("mission_zip", "a.zip", data)], config)
+    assert sorted(p.name for p in (folder / "thumbnails").iterdir()) == ["1_3.jpg"]
+    assert not (config["paths"]["runs"].parent / "evil.txt").exists()
+    assert not (folder / "other.exe").exists() and not (folder / "evil.txt").exists()
+
+
+def test_bad_zips_are_refused(config):
+    assert not intake.inspect_upload("mission_zip", "a.zip", b"not a zip", config)["ok"]
+    assert not intake.inspect_upload("mission_zip", "a.zip", make_zip({"notes.txt": b"hi"}), config)["ok"]
+    big = make_zip({"telemetry.csv": b"x" * 50000})            # compresses to a few hundred bytes
+    config["intake"]["max_file_mb"] = 0.001                   # zip itself small, contents too big
+    assert "more than" in intake.inspect_upload("mission_zip", "a.zip", big, config)["problems"][0]
+
+
+def test_zip_and_a_separate_telemetry_csv_cannot_be_mixed(config):
+    import pytest
+    with pytest.raises(ValueError, match="only one"):
+        intake.save_run("MC-3", [("mission_zip", "a.zip", MC_ZIP.read_bytes()),
+                                 ("telemetry", "t.csv", TELEMETRY.encode())], config)
+
+
+def test_zip_run_goes_through_the_whole_pipeline(config):
+    intake.save_run("MC-4", [("mission_zip", "a.zip", MC_ZIP.read_bytes())], config)
+    ok, log = intake.process_run("MC-4", config)
+    assert ok, log
