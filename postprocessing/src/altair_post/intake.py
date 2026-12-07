@@ -40,6 +40,28 @@ KINDS = {
 }
 
 
+def guess_kind(name, data, config):
+    """Work out what an uploaded file is from its name and first bytes. None if not recognised."""
+    suffix = Path(name).suffix.lower()
+    low = Path(name).name.lower()
+    if suffix == ".zip":
+        return "mission_zip"
+    if suffix in config["intake"]["image_extensions"]:
+        return "image"
+    if suffix in (".yaml", ".yml"):
+        return "flight_log"
+    if suffix == ".json":
+        return "mission" if "mission" in low else "events" if "event" in low else "session"
+    if suffix == ".csv":
+        if "manifest" in low:
+            return "manifest"
+        head = data[:400].decode("utf-8", errors="replace").lower()
+        return "sd_log" if head.startswith("time_ms") else "telemetry"
+    if suffix in (".txt", ".log"):
+        return "serial"
+    return None
+
+
 def check_run_id(run_id, config):
     """None if the id can be used, else the reason it cannot."""
     if not run_id or not re.match(config["intake"]["run_id_pattern"], run_id):

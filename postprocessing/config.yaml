@@ -300,7 +300,7 @@ scales:
   purity_high: 0.9            # a pixel is "pure" when one CanSat class fills at least this share
   purity_low: 0.5             # and "mixed" when the largest class fills less than this share
 
-twin:                         # digital twin: calibrated scenario models, not live simulations
+twin:                         # descent and landing models: calibrated scenario models, not live simulations
   enabled: true
   descent:
     # Unknown values stay null until the team measures them. With them null the

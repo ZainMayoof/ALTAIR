@@ -1,6 +1,7 @@
 """Files dropped into the dashboard become a new run folder, never an overwritten one."""
 
 import json
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -8,6 +9,7 @@ import pandas as pd
 import pytest
 
 from altair_post import intake
+from altair_post.config import load_config
 from altair_post.pipeline import run_pipeline
 from synthetic import synthetic_dynamic_drop
 
@@ -164,3 +166,13 @@ def test_zip_run_goes_through_the_whole_pipeline(config):
     intake.save_run("MC-4", [("mission_zip", "a.zip", MC_ZIP.read_bytes())], config)
     ok, log = intake.process_run("MC-4", config)
     assert ok, log
+
+
+def test_guess_kind_from_name_and_content():
+    config = load_config(Path(__file__).parent.parent / "config.yaml")
+    assert intake.guess_kind("a.zip", b"", config) == "mission_zip"
+    assert intake.guess_kind("IMG_1.JPG", b"", config) == "image"
+    assert intake.guess_kind("sd.csv", b"time_ms,packet_no", config) == "sd_log"
+    assert intake.guess_kind("telemetry.csv", b"received_at,x", config) == "telemetry"
+    assert intake.guess_kind("flight_log.yaml", b"", config) == "flight_log"
+    assert intake.guess_kind("notes.docx", b"", config) is None

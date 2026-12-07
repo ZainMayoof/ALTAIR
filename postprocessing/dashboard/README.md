@@ -5,7 +5,7 @@ itself, and it works with Wi-Fi off.
 
 This is the after-the-flight results dashboard. It is not Altair Mission Control (the live
 ground-station app on the `mission-control` branch) and it does not read the radio. Drop the
-Mission Control session ZIP into its **Add data** tab, or run the pipeline on a run folder.
+Mission Control session ZIP into its **Add a flight** page (switch on **Team tools** at the bottom of any page), or run the pipeline on a run folder.
 
 ## Install once
 
@@ -27,9 +27,17 @@ Run it from inside `dashboard/` so that the theme and font in `.streamlit/` load
 Keep the Streamlit version pinned: the styling depends on its internal names.
 Run it on a laptop; it is not deployed online.
 
+## How the pages work
+
+Each page has a left rail of controls that drive every chart on it: epoch, area and surface
+filters on Reclamation; time scrubber, reading chips and photo filmstrip on The drop; pixel size
+and satellite on CanSat vs satellite; mass, drag area and layer toggles on Descent model. Caveats
+sit as small tags beside the number they qualify, with the full wording on hover. The Overview
+opens on a before/after swipe and the headline numbers.
+
 ## First-page photo
 
-The photo on the Summary page is a real Sentinel-2 true-colour image of the study
+The photo behind the old Summary banner is a real Sentinel-2 true-colour image of the study
 area (median of the clear August to October scenes of 2025 and 2026). `export`
 makes it from the satellite cache; the settings are `dashboard_picture` in
 `config.yaml`. It is stretched for looking at, not for measuring. Without it the

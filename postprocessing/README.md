@@ -12,7 +12,7 @@ Python pipeline for our CanSat drop data and the satellite land reclamation stud
 | Where | `Altair_Mission_Control/` on the `mission-control` branch | `postprocessing/dashboard/` on `add-postprocessing` |
 | When | during the flight | after the flight |
 | Input | the ground-station USB port, live | files: the Mission Control ZIP, telemetry CSVs, SD log, photos |
-| Job | show and record packets as they arrive, export the session | analyse the saved files and present the mission: descent, drop photos, reclamation, comparison, digital twin |
+| Job | show and record packets as they arrive, export the session | analyse the saved files and present the mission: descent, drop photos, reclamation, comparison, descent model |
 | Analysis | none | all of it, done by this pipeline, never by the dashboard |
 
 This pipeline does not take the radio signal live. Record the flight in Altair Mission Control,
@@ -202,7 +202,7 @@ like `IMG_ms81234.jpg`). Without one, the image has no height. Nothing is guesse
 | `environment`, `link` | sensor baselines, NASA POWER context, packets, thumbnails |
 | `images` | capture time, height, blur and exposure screening, contact sheet |
 | `surfaces`, `scales` | image classes, CanSat against satellite |
-| `twin-descent` | digital twin of the fall: predicted speed and time, fit to a real drop |
+| `twin-descent` | descent model of the fall: predicted speed and time, fit to a real drop |
 | `satellite` | download and screen satellite scenes |
 | `index-check`, `coast-check` | index and water-mask check, sometimes-water and tide checks |
 | `mosaic` | composite of the descent frames |
@@ -297,7 +297,7 @@ reason; with fewer than `mosaic.min_frames` aligned frames it skips. Alignment a
 ground, so tall buildings ghost, and the plane is relative to the reference frame, not
 georeferenced: tying it to the ground needs control points.
 
-## Digital twin
+## Descent and landing models
 
 The idea is a calibrated scenario model of our drop and of the coast, matched to
 real measurements. It is **not** a live simulation, and it never claims that

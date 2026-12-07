@@ -1,3 +1,4 @@
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -5,137 +6,126 @@ import data
 import ui
 from data import contracts
 
-ui.shore()
-st.title("CanSat detail against satellite detail")
-st.write("The same ground at different pixel sizes. The satellites show what changed over the "
-         "years. The CanSat shows present-day detail only: it does not measure change and it does "
-         "not validate the change analysis. It shows what a single satellite pixel contains. "
-         "The satellite map has four classes; the CanSat map also has shade and "
-         "glare or unclear.")
+NAMES = {"cansat": "CanSat", "sentinel2": "Sentinel-2", "landsat": "Landsat"}
+ALL = list(contracts.CLASS_IDS)
 
 patches = data.get("scales/index.json")
-if not patches:
-    st.write("Not produced yet. This needs drop photos with control points. Run "
-             "`python -m altair_post gcp --run <run_id> --file <photo>`, then "
-             "`python -m altair_post all --run <run_id>`.")
-    st.stop()
-
-patch = patches[0]
-if len(patches) > 1:
-    patch = st.selectbox("Patch", patches, format_func=lambda p: p["caption"])
-st.markdown(f"**{patch['caption']}**")
-
-for start in range(0, len(patch["panels"]), 3):
-    for column, panel in zip(st.columns(3, gap="medium"), patch["panels"][start:start + 3]):
-        classes = data.get(panel["file"])
-        column.markdown(f"**{panel['label']}**")
-        if classes is None:
-            column.write("Not produced.")
-            continue
-        column.image(ui.enlarge(ui.paint(classes), 420), width="stretch")
-ui.class_key()
-
-st.header("Share of each surface")
-fractions = data.get("scales/fractions.csv")
-if fractions is None:
-    st.write("Not produced yet. Run `python -m altair_post export --run <run_id>`.")
-else:
-    part = fractions[fractions["patch_id"] == patch["id"]]
-    names = {"cansat": "CanSat", "sentinel2": "Sentinel-2", "landsat": "Landsat"}
-    rows = []
-    for (source, size), group in part.groupby(["source", "resolution_m"], sort=False):
-        share = dict(zip(group["class"], group["fraction"]))
-        rows.append([f"{names.get(source, source)}, {size:g} m"]
-                    + [f"{share[n]:.0%}" if n in share else "not measured"
-                       for n in contracts.CLASS_IDS])
-    ui.table(["Source"] + [contracts.CLASS_LABELS[n] for n in contracts.CLASS_IDS], rows)
-    ui.note("Satellite panels cover whole satellite pixels, so their edges extend a little beyond "
-            "the photo.")
-
-# ---------------------------------------------------------------- agreement with the satellite map
 summary = data.get("comparison/summary.json")
-st.header("What is inside a satellite pixel")
-if summary is None:
-    st.write("Not produced yet. This needs drop photos with control points and a run of "
-             "`python -m altair_post all --run <run_id>`.")
+if not patches:
+    ui.head("CanSat vs satellite", "Not produced yet: needs drop photos with control points.")
     st.stop()
 
-if summary["label_warning"]:
-    st.warning(summary["label_warning"])
-if summary["drop_date"]:
-    st.write(f"Drop date: {summary['drop_date']}.")
+ui.head("CanSat vs satellite", "The same ground at different pixel sizes. Present-day detail only: no change measured.",
+        ui.tag("not change", "The CanSat shows what is inside a satellite pixel today. It does not measure change "
+               "and does not validate the change analysis.")
+        + (ui.tag("labels partly seeded from satellite", summary["label_warning"], "warn")
+           if summary and summary["label_warning"] else ""))
 
-NAMES = {"sentinel2": "Sentinel-2, 10 m", "landsat": "Landsat, 30 m"}
-for source, entry in summary["sources"].items():
-    st.subheader(NAMES.get(source, source))
-    if entry["status"] != "measured":
-        st.write(f"{entry['status'].capitalize()}"
-                 + (f": {entry['reason']}" if entry.get("reason") else "") + ".")
-        continue
-    scenes = entry.get("scene_dates")
-    if scenes:
-        gap = entry.get("gap_days")
-        st.write(f"Satellite map built from {entry['scenes']} scenes, {scenes[0]} to {scenes[1]}"
-                 + (f"; the drop was {gap[0]} to {gap[1]} days after them." if gap else "."))
+with st.sidebar:
+    st.markdown("### View")
+    patch = patches[0]
+    if len(patches) > 1:
+        patch = st.selectbox("Patch", patches, format_func=lambda p: p["caption"])
+    cansat = sorted([p for p in patch["panels"] if p["source"] == "cansat"], key=lambda p: p["resolution_m"])
+    sats = {p["source"]: p for p in patch["panels"] if p["source"] != "cansat"}
+    size = st.select_slider("CanSat pixel size, m", [p["resolution_m"] for p in cansat], value=cansat[0]["resolution_m"],
+                            format_func=lambda v: f"{v:g}")
+    satellite = st.segmented_control("Compare with", list(sats), default=next(iter(sats), None),
+                                     format_func=lambda s: f"{NAMES[s]}, {sats[s]['resolution_m']:g} m") if sats else None
+    keep = st.pills("Surfaces", ALL, selection_mode="multi", default=ALL, format_func=contracts.CLASS_LABELS.get)
+
+left_panel = next(p for p in cansat if p["resolution_m"] == size)
+right_panel = sats.get(satellite) if satellite else None
+a, b = data.get(left_panel["file"]), data.get(right_panel["file"]) if right_panel else None
+if a is None:
+    st.write("Not produced.")
+    st.stop()
+focus = keep if len(keep) < len(ALL) else None
+if b is not None:
+    ui.swipe(ui.enlarge(ui.paint_focus(a, keep=focus), 800), ui.enlarge(ui.paint_focus(b, keep=focus), 800),
+             f"CanSat {size:g} m", f"{NAMES[satellite]} {right_panel['resolution_m']:g} m", height=480, pixelated=True)
+else:
+    st.image(ui.enlarge(ui.paint_focus(a, keep=focus), 800), width="stretch")
+ui.class_key([n for n in ALL if n in keep] or ALL)
+
+# ----------------------------------------------------- how the mix changes with pixel size
+fractions = data.get("scales/fractions.csv")
+left, right = st.columns([7, 5], gap="large")
+with left:
+    st.markdown("**What each pixel size can see**")
+    if fractions is None:
+        st.write("Not produced yet.")
     else:
-        st.write(f"Scene dates: {entry.get('scene_dates_note') or 'not measured'}.")
+        part = fractions[(fractions["patch_id"] == patch["id"]) & fractions["class"].isin(keep or ALL)].copy()
+        part["Source"] = part.apply(lambda r: f"{NAMES.get(r.source, r.source)} {r.resolution_m:g} m", axis=1)
+        part["Surface"] = part["class"].map(contracts.CLASS_LABELS)
+        order = list(dict.fromkeys(part.sort_values(["source", "resolution_m"])["Source"]))
+        names = [n for n in ALL if n in set(part["class"])]
+        bars = alt.Chart(part).mark_bar().encode(
+            y=alt.Y("Source:N", sort=order, title=None),
+            x=alt.X("fraction:Q", title="Share of the patch", axis=alt.Axis(format="%"), stack="zero"),
+            color=alt.Color("Surface:N", legend=None, scale=alt.Scale(
+                domain=[contracts.CLASS_LABELS[n] for n in names], range=[contracts.CLASS_COLOURS[n] for n in names])),
+            tooltip=["Source", "Surface", alt.Tooltip("fraction:Q", title="Share", format=".0%")])
+        ui.show_chart(bars.properties(height=34 * len(order) + 30))
+        st.caption("A surface that shrinks to nothing as pixels grow has disappeared into its neighbours.")
 
-    def share(value):
-        return "not measured" if value is None else f"{value:.0%}"
-    st.write(f"{entry['pixels']} satellite pixels covered by the photos. Agreement with the satellite "
-             f"class: {share(entry['agreement_all'])} over all pixels, "
-             f"{share(entry['agreement_without_other_and_shade'])} leaving out pixels whose CanSat "
-             f"majority is shade or unclear ({entry['mappable_pixels']} pixels), because the "
-             "satellite map has no such classes.")
-    spread = entry.get("agreement_range_all")
-    if spread:
-        st.write(f"If the photo is shifted by {entry['misregistration_m']:.1f} m (the georeferencing "
-                 f"error, at least half a satellite pixel) in eight directions, agreement ranges "
-                 f"from {spread[0]:.0%} to {spread[1]:.0%}.")
-        if entry.get("misregistration_wider_than_difference"):
-            st.warning("The shift range is wider than the difference between the two agreement "
-                       "figures above, so that difference is not reliable.")
-
-    inside = data.get(f"comparison/inside_pixels_{source}.csv")
-    if inside is not None:
-        rows = []
-        for r in inside.itertuples(index=False):
-            record = r._asdict()
-            bar = "".join(
-                f"<span class='bar' style='display:inline-block;height:0.9rem;"
-                f"width:{12 * (record[f'mean_fraction_{n}'] or 0):.2f}rem;"
-                f"background:{contracts.CLASS_COLOURS[n]}' title='{contracts.CLASS_LABELS[n]}'></span>"
-                for n in contracts.CLASS_IDS if record[f"mean_fraction_{n}"] == record[f"mean_fraction_{n}"])
-            rows.append([ui.swatch(record["satellite_class"]), f"{record['pixels']:.0f}", bar]
-                        + [("not measured" if record[f"mean_fraction_{n}"] != record[f"mean_fraction_{n}"]
-                            else f"{record[f'mean_fraction_{n}']:.0%}") for n in contracts.CLASS_IDS])
-        ui.table(["Satellite class", "Pixels", "Inside the pixel"]
-                 + [contracts.CLASS_LABELS[n] for n in contracts.CLASS_IDS], rows)
-        ui.class_key()
-    purity = data.get(f"comparison/purity_summary_{source}.csv")
-    if purity is not None:
-        ui.table(["Satellite class", "Pixels", "Nearly pure (90% or more one class)",
-                  "Mixed (under 50% one class)"],
-                 [[ui.swatch(r.satellite_class), f"{r.pixels:.0f}",
-                   "not measured" if pd.isna(r.share_pure) else f"{r.share_pure:.0%}",
-                   "not measured" if pd.isna(r.share_mixed) else f"{r.share_mixed:.0%}"]
-                  for r in purity.itertuples()])
-    matrix = data.get(f"comparison/agreement_{source}.csv")
-    if matrix is not None:
-        with st.expander("Agreement matrix (rows: satellite class, columns: CanSat majority class)"):
-            ui.table(["Satellite class", "Pixels"] + [contracts.CLASS_LABELS[n] for n in contracts.CLASS_IDS],
-                     [[ui.swatch(r["satellite_class"]), f"{r['pixels']:.0f}"]
-                      + ["not measured" if pd.isna(r[f"pct_{n}"]) else f"{r[f'pct_{n}']:.0f}%"
-                         for n in contracts.CLASS_IDS] for _, r in matrix.iterrows()])
-
-human = summary.get("human_only")
-if human:
-    st.subheader("Model trained on hand labels only")
-    if human["status"] == "measured":
-        st.write(f"From {human['images']} images labelled by hand: agreement "
-                 f"{human['agreement_all']:.0%} over all pixels, "
-                 f"{human['agreement_without_other_and_shade']:.0%} leaving out shade and unclear.")
+with right:
+    entry = (summary or {}).get("sources", {}).get(satellite) if satellite else None
+    st.markdown("**Inside a satellite pixel**")
+    if not entry or entry["status"] != "measured":
+        why = (entry or {}).get("status", "not produced")
+        st.write(f"Not measured: {why}." + (f" {entry['reason']}" if entry and entry.get("reason") else ""))
     else:
-        st.write(f"Not measured: {human['reason']}.")
-for text in summary["notes"]:
-    ui.note(ui.escape(text))
+        inside = data.get(f"comparison/inside_pixels_{satellite}.csv")
+        if inside is not None:
+            rows = []
+            for r in inside.to_dict("records"):
+                for n in ALL:
+                    value = r[f"mean_fraction_{n}"]
+                    if pd.notna(value) and n in keep:
+                        rows.append({"Satellite says": contracts.CLASS_LABELS[r["satellite_class"]] + f" ({r['pixels']:.0f})",
+                                     "Surface": contracts.CLASS_LABELS[n], "share": value})
+            names = [n for n in ALL if n in keep]
+            ui.show_chart(alt.Chart(pd.DataFrame(rows)).mark_bar().encode(
+                y=alt.Y("Satellite says:N", title=None),
+                x=alt.X("share:Q", title="Mean share found inside", axis=alt.Axis(format="%"), stack="zero"),
+                color=alt.Color("Surface:N", legend=None, scale=alt.Scale(
+                    domain=[contracts.CLASS_LABELS[n] for n in names], range=[contracts.CLASS_COLOURS[n] for n in names])),
+                tooltip=["Satellite says", "Surface", alt.Tooltip("share:Q", format=".0%")]).properties(height=140 + 24 * len(rows) // 6))
+        def share(v):
+            return "not measured" if v is None else f"{v:.0%}"
+        ui.strip([(share(entry["agreement_all"]), "", f"of {entry['pixels']} pixels agree with the satellite class"
+                   + ui.tag("shift-sensitive" if entry.get("misregistration_wider_than_difference") else "shift range",
+                            f"Shifting the photo by {entry['misregistration_m']:.1f} m moves agreement between "
+                            f"{share(entry['agreement_range_all'][0])} and {share(entry['agreement_range_all'][1])}."
+                            if entry.get("agreement_range_all") else "", "warn"))])
+
+# ----------------------------------------------------- the rest, on request
+if summary:
+    with st.expander("Purity, agreement matrix and dates"):
+        for source, entry in summary["sources"].items():
+            if entry["status"] != "measured":
+                st.write(f"**{NAMES[source]}**: {entry['status']}.")
+                continue
+            st.markdown(f"**{NAMES[source]}**")
+            purity = data.get(f"comparison/purity_summary_{source}.csv")
+            if purity is not None:
+                ui.table(["Satellite class", "Pixels", "Nearly pure (90% or more)", "Mixed (under 50%)"],
+                         [[ui.swatch(r.satellite_class), f"{r.pixels:.0f}",
+                           "not measured" if pd.isna(r.share_pure) else f"{r.share_pure:.0%}",
+                           "not measured" if pd.isna(r.share_mixed) else f"{r.share_mixed:.0%}"] for r in purity.itertuples()])
+            matrix = data.get(f"comparison/agreement_{source}.csv")
+            if matrix is not None:
+                ui.table(["Satellite class", "Pixels"] + [contracts.CLASS_LABELS[n] for n in ALL],
+                         [[ui.swatch(r["satellite_class"]), f"{r['pixels']:.0f}"] + [
+                             "not measured" if pd.isna(r[f"pct_{n}"]) else f"{r[f'pct_{n}']:.0f}%" for n in ALL]
+                          for _, r in matrix.iterrows()])
+            if entry.get("scene_dates"):
+                st.caption(f"Satellite map: {entry['scenes']} scenes, {entry['scene_dates'][0]} to {entry['scene_dates'][1]}; "
+                           f"drop was {entry['gap_days'][0]} to {entry['gap_days'][1]} days later.")
+        human = summary.get("human_only")
+        if human and human["status"] == "measured":
+            st.write(f"Hand-labels-only model, {human['images']} images: {human['agreement_all']:.0%} agreement.")
+        for text in summary["notes"]:
+            st.caption(text)

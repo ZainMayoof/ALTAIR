@@ -539,8 +539,8 @@ def claims(state):
                    f"record of this drop, from {fit['n']} packets.")
     elif state["status"] == "not_supported":
         can.append("This flight's record is shown as measured. The model is not supported by it.")
-    cannot = ["It is not live: the link is one-way (CanSat to ground), so it is a digital shadow "
-              "plus a fitted model, not a real-time two-way twin.",
+    cannot = ["It is a fitted curve, not a live or two-way simulation: the radio link only goes "
+              "from the CanSat to the ground.",
               "It does not know the mass, the canopy size or Cd: those are not measured. Drag area "
               "Cd·A is what a flight can fit, and a Cd needs a stated area reference.",
               "It models still air only: wind, gusts and up or down draughts are not in it.",
