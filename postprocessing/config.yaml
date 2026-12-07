@@ -241,6 +241,8 @@ surfaces:                     # drop-image classification
   folds: 5
   min_images: 10              # fewer labelled images than this is flagged as too few
   exclude_low_contrast_labels: true   # labels on low-contrast images (images.min_contrast) are not used for training
+  prefill:                    # label --prefill: satellite class suggested for each superpixel
+    min_coverage: 0.5         # a patch gets a suggestion only if this share of it lies on classified satellite pixels
   seed: 3
   rules:
     shadow_value: 0.15

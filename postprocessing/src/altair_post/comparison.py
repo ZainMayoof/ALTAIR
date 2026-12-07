@@ -117,7 +117,13 @@ def scene_dates(map_path):
         return None
 
 
-def inside_figure(inside, source, resolution):
+def stamp_warning(fig, warning):
+    """Put a warning on a figure, small and in red, along its bottom edge."""
+    if warning:
+        fig.text(0.5, 0.005, warning, ha="center", va="bottom", color="#b00000", fontsize=8)
+
+
+def inside_figure(inside, source, resolution, warning=None):
     fig, ax = plt.subplots(figsize=(7, 4))
     bottom = np.zeros(len(inside))
     for name in CLASS_IDS:
@@ -131,6 +137,7 @@ def inside_figure(inside, source, resolution):
     ax.set_ylim(0, 1)
     ax.set_title(f"What is inside a {resolution} m {source} pixel, by satellite class", fontsize=10)
     ax.legend(fontsize=7, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.2), frameon=False)
+    stamp_warning(fig, warning)
     return fig
 
 
@@ -138,7 +145,7 @@ def write(recorder, run, name, frame):
     recorder.table(frame, "tables", run, name)
 
 
-def run_comparison(patches, maps, grids, info, index, config, recorder):
+def run_comparison(patches, maps, grids, info, index, config, recorder, extra=None):
     """Tables, figures and a summary for every satellite source that has a map and enough pixels."""
     settings = config["scales"]
     run = info["run_id"]
@@ -149,6 +156,8 @@ def run_comparison(patches, maps, grids, info, index, config, recorder):
                          "measure change and does not validate the change analysis.",
                          "The satellite map has four classes; the CanSat map also has shade and "
                          "glare or unclear, so agreement is given with and without those pixels."]}
+    summary.update(extra or {})
+    warning = summary.get("label_warning")
     combined = {}
     for source, resolution in SOURCES.items():
         if source not in maps:
@@ -203,7 +212,7 @@ def run_comparison(patches, maps, grids, info, index, config, recorder):
         for source, (matrix, inside, purity) in combined.items():
             for name, frame in [("agreement", matrix), ("inside_pixels", inside), ("purity_summary", purity)]:
                 write(recorder, run, f"{name}_{source}.csv", frame)
-            recorder.figure(inside_figure(inside, source, SOURCES[source]), "figures", run,
+            recorder.figure(inside_figure(inside, source, SOURCES[source], warning), "figures", run,
                             f"inside_pixels_{source}.png")
     path = recorder.text(json.dumps(summary, indent=2, default=float) + "\n", "tables", run,
                          "comparison.json")

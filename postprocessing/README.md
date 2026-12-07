@@ -182,6 +182,20 @@ like `IMG_ms81234.jpg`). Without one, the image has no height. Nothing is guesse
 
 Stages that work on a run need `--run <run_id>`.
 
+## Pre-labelling from the satellite map (`label --prefill`)
+
+```
+python -m altair_post label --run <run id> --file <photo> --prefill
+```
+
+Only for photos with control points. Each patch the satellite map covers shows a pale tint of the
+majority Sentinel-2 class under it. A tint is only a suggestion: nothing is saved until you point
+at the patch and press `c` (accept) or a class key (your own choice). Unconfirmed suggestions are
+never written. The labels file has a `label_source` column (`human` or `prefill_confirmed`; older
+rows count as `human`). When any prefilled label trained the model, every agreement figure says
+"CanSat labels partly seeded from the satellite map: agreement may be inflated", and if enough images
+have hand labels, `comparison.json` also reports agreement from a model trained on hand labels only.
+
 ## Coast and tide checks (`coast-check`)
 
 ```

@@ -24,6 +24,8 @@ def parser():
     p.add_argument("--sharp", type=Path, help="folder of sharp test photos")
     p.add_argument("--blurred", type=Path, help="folder of blurred test photos")
     p.add_argument("--config", default="config.yaml")
+    p.add_argument("--prefill", action="store_true",
+                   help="label: suggest classes from the satellite map (a person still confirms each)")
     p.add_argument("--refresh", action="store_true", help="satellite: search the catalogue again")
     return p
 
@@ -50,7 +52,7 @@ def run_tool(args, config, p):
             p.error(f"'{args.stage}' needs --run and --file")
         if args.stage == "label":
             from .surfaces import label_tool
-            print(f"saved {label_tool(args.run, args.file, config)} labelled patches")
+            print(f"saved {label_tool(args.run, args.file, config, prefill=args.prefill)} labelled patches")
         else:
             from .georef import click_points
             print(f"saved {click_points(args.run, args.file, config)} control points")

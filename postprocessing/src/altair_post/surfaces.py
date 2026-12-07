@@ -21,6 +21,9 @@ WATER, BUILT, BARE, VEGETATION, OTHER, SHADE = (CLASS_IDS[n] for n in
                                                 ["water", "built_up", "bare_reclaimed",
                                                  "vegetation", "other", "shade"])
 NAMES = {v: k for k, v in CLASS_IDS.items()}
+LABEL_SOURCES = ("human", "prefill_confirmed")
+CONFIRM_KEY = "c"
+PREFILL_WARNING = ("CanSat labels partly seeded from the satellite map: agreement may be inflated")
 KEYS = {"w": WATER, "a": BUILT, "b": BARE, "v": VEGETATION, "s": SHADE, "o": OTHER}
 
 
@@ -95,12 +98,23 @@ def rule_classes(features, config, vegetation="excess_green"):
 
 def load_labels(config):
     path = config["paths"]["labels"] / config["surfaces"]["labels_file"]
-    return (pd.read_csv(path), path) if path.exists() else (None, None)
+    if not path.exists():
+        return None, None
+    table = pd.read_csv(path)
+    if "label_source" not in table.columns:       # files made before prefill: all by hand
+        table["label_source"] = "human"
+    table["label_source"] = table["label_source"].fillna("human")
+    return table, path
 
 
-def training_data(config):
-    """Features of every labelled superpixel from every run. Group = image."""
+def training_data(config, human_only=False):
+    """Features of every labelled superpixel from every run. Group = image.
+
+    human_only drops the labels a person confirmed from a satellite suggestion.
+    """
     labels, path = load_labels(config)
+    if labels is not None and human_only:
+        labels = labels[labels["label_source"] == "human"]
     if labels is None or labels.empty:
         return None
     x, y, groups, files = [], [], [], [path]
@@ -197,6 +211,17 @@ def run_surfaces(images_result, info, config):
             if result["evaluation"]:
                 result["evaluation"]["excluded"] = excluded
     result["method"] = "random forest" if model else "colour rules (unvalidated baseline)"
+    result["label_warning"] = None
+    result["maps_human_only"] = None
+    labels, _ = load_labels(config)
+    if model and labels is not None and (labels["label_source"] == "prefill_confirmed").any():
+        result["label_warning"] = PREFILL_WARNING
+        human = training_data(config, human_only=True)
+        images = 0 if human is None else len(set(human[2]))
+        if human is not None and len(np.unique(human[1])) > 1 and images >= config["surfaces"]["min_images"]:
+            human_model = forest(config).fit(human[0], human[1])
+            result["human_only_images"] = images
+            result["human_only_model"] = human_model
     recorder = Recorder(config, [*info["inputs"], *kept, *files], {"surfaces": config["surfaces"]})
     run = info["run_id"]
     for path in kept:
@@ -205,6 +230,10 @@ def run_surfaces(images_result, info, config):
         features = segment_features(image, segments, config["analysis"]["vari_min_denominator"])
         classes = model.predict(features) if model else rule_classes(features, config)
         result["maps"][path.name] = classes[segments].astype(np.uint8)
+        if result.get("human_only_model") is not None:
+            result["maps_human_only"] = result["maps_human_only"] or {}
+            result["maps_human_only"][path.name] = (
+                result["human_only_model"].predict(features)[segments].astype(np.uint8))
     colours = ListedColormap([CLASS_COLOURS[n] for n in CLASS_IDS])
     shown = list(result["maps"])[:6]
     fig, axes = plt.subplots(len(shown), 2, figsize=(9, 3.2 * len(shown)), squeeze=False)
@@ -225,8 +254,100 @@ def run_surfaces(images_result, info, config):
     return result, recorder.written
 
 
-def label_tool(run_id, file, config):
-    """Interactive: point at a superpixel and press w, a, b, v, s or o. Close to save."""
+def suggest_from_map(segments, geo, lens, scale, satellite, grid, min_coverage):
+    """Satellite class suggested for each superpixel: the majority class under its footprint.
+
+    segments: superpixel numbers of the work image. scale: full image width / work width.
+    geo: the georeference() result (warp from the corrected full image to the ground grid).
+    Returns {segment: class name}; a superpixel with too little classified satellite
+    coverage gets none.
+    """
+    import cv2
+    from .georef import undistort_points
+
+    rows, columns = segments.shape
+    y, x = np.mgrid[0:rows, 0:columns]
+    points = np.column_stack([((x + 0.5) * scale).ravel(), ((y + 0.5) * scale).ravel()]).astype(np.float64)
+    if lens:
+        points = undistort_points(points, lens)
+    cell = cv2.perspectiveTransform(points.reshape(-1, 1, 2), geo["warp"]).reshape(-1, 2)
+    t = geo["transform"]
+    ground_x, ground_y = t.c + t.a * cell[:, 0], t.f + t.e * cell[:, 1]
+    with np.errstate(invalid="ignore"):
+        column = np.floor((ground_x - grid.left) / grid.resolution)
+        row = np.floor((grid.top - ground_y) / grid.resolution)
+    inside = (np.isfinite(column) & np.isfinite(row) & (column >= 0) & (column < grid.width)
+              & (row >= 0) & (row < grid.height))
+    found = np.zeros(len(points), int)
+    found[inside] = satellite[row[inside].astype(int), column[inside].astype(int)].astype(int)
+    classes = np.array(sorted(NAMES))
+    size = np.bincount(segments.ravel())
+    out = {}
+    counts = np.zeros((len(size), len(classes)))
+    for k, value in enumerate(classes):
+        counts[:, k] = np.bincount(segments.ravel()[found == value], minlength=len(size))
+    covered = counts.sum(axis=1)
+    for segment in np.flatnonzero(size):
+        if covered[segment] / size[segment] >= min_coverage and covered[segment] > 0:
+            out[int(segment)] = NAMES[int(classes[counts[segment].argmax()])]
+    return out
+
+
+def prefill_suggestions(path, config, run_id, segments, work_shape):
+    """({segment: class}, note) from the recent Sentinel-2 class map; ({}, reason) if impossible."""
+    from .georef import georeference, load_lens
+    from .scales import satellite_maps
+
+    geo = georeference(path, config, run_id)
+    if geo is None:
+        return {}, "no control points for this photo: nothing to suggest (use the gcp tool first)"
+    maps = satellite_maps(config)
+    if "sentinel2" not in maps:
+        return {}, "no Sentinel-2 class map: run the change stage first"
+    original = cv2.imread(str(path))
+    lens = load_lens(config, original.shape)
+    scale = original.shape[1] / work_shape[1]
+    satellite, grid, _ = maps["sentinel2"]
+    found = suggest_from_map(segments, geo, lens, scale, satellite, grid,
+                             config["surfaces"]["prefill"]["min_coverage"])
+    return found, f"{len(found)} of {int(segments.max()) + 1} patches have a suggestion"
+
+
+def apply_key(chosen, sources, suggestions, segment, key):
+    """One key press on one patch. Returns True if anything changed.
+
+    A class key is a person's own choice ("human"), even when it matches the suggestion.
+    CONFIRM_KEY accepts the suggestion for that patch ("prefill_confirmed"). A suggestion that
+    is not confirmed is never stored.
+    """
+    if key == "x":
+        changed = segment in chosen
+        chosen.pop(segment, None)
+        sources.pop(segment, None)
+        return changed
+    if key == CONFIRM_KEY:
+        if segment in chosen or segment not in suggestions:
+            return False
+        chosen[segment], sources[segment] = suggestions[segment], "prefill_confirmed"
+        return True
+    if key in KEYS:
+        chosen[segment], sources[segment] = NAMES[KEYS[key]], "human"
+        return True
+    return False
+
+
+def label_rows(run_id, file, chosen, sources, settings):
+    return pd.DataFrame([{"run_id": run_id, "file": file, "segment": k, "class": v,
+                          "segments": settings["segments"], "compactness": settings["compactness"],
+                          "label_source": sources.get(k, "human")}
+                         for k, v in sorted(chosen.items())])
+
+
+def label_tool(run_id, file, config, prefill=False):
+    """Interactive: point at a superpixel and press w, a, b, v, s or o. Close to save.
+
+    With prefill, patches show a pale suggestion from the satellite map; press c to accept it.
+    """
     import matplotlib
     from .plotting import use_interactive_backend
     use_interactive_backend()
@@ -238,44 +359,46 @@ def label_tool(run_id, file, config):
         raise FileNotFoundError(f"cannot read image {path}")
     segments = superpixels(image, config)
     out = config["paths"]["labels"] / config["surfaces"]["labels_file"]
-    old = pd.read_csv(out) if out.exists() else None
-    chosen = {}
+    old, _ = load_labels(config)
+    chosen, sources = {}, {}
     if old is not None:
         mine = old[(old["run_id"] == run_id) & (old["file"] == file)]
         chosen = dict(zip(mine["segment"], mine["class"]))
+        sources = dict(zip(mine["segment"], mine["label_source"]))
+    suggestions, note = {}, ""
+    if prefill:
+        suggestions, note = prefill_suggestions(path, config, run_id, segments, image.shape)
+        print(note)
     figure, ax = plt.subplots(figsize=(13, 9))
     overlay = mark_boundaries(image, segments)
 
     def draw():
         shown = overlay.copy()
+        for segment, name in suggestions.items():       # pale: not a label until c is pressed
+            if segment not in chosen:
+                colour = np.array(matplotlib.colors.to_rgb(CLASS_COLOURS[name]))
+                shown[segments == segment] = 0.8 * shown[segments == segment] + 0.2 * colour
         for segment, name in chosen.items():
             colour = np.array(matplotlib.colors.to_rgb(CLASS_COLOURS[name]))
             shown[segments == segment] = 0.45 * shown[segments == segment] + 0.55 * colour
         ax.clear()
         ax.imshow(shown)
+        extra = f" Pale tint = satellite suggestion, press c to accept ({note})." if prefill else ""
         ax.set_title("point at a patch and press: w water, a artificial, b bare, v vegetation, "
-                     "s shade, o other, x remove. Close the window to save.")
+                     "s shade, o other, x remove. Close the window to save." + extra, fontsize=9)
         figure.canvas.draw_idle()
 
     def pressed(event):
         if event.inaxes != ax or event.xdata is None:
             return
         segment = int(segments[int(event.ydata), int(event.xdata)])
-        if event.key == "x":
-            chosen.pop(segment, None)
-        elif event.key in KEYS:
-            chosen[segment] = NAMES[KEYS[event.key]]
-        else:
-            return
-        draw()
+        if apply_key(chosen, sources, suggestions, segment, event.key):
+            draw()
 
     figure.canvas.mpl_connect("key_press_event", pressed)
     draw()
     plt.show()
-    s = config["surfaces"]
-    table = pd.DataFrame([{"run_id": run_id, "file": file, "segment": k, "class": v,
-                           "segments": s["segments"], "compactness": s["compactness"]}
-                          for k, v in sorted(chosen.items())])
+    table = label_rows(run_id, file, chosen, sources, config["surfaces"])
     if old is not None:
         table = pd.concat([old[~((old["run_id"] == run_id) & (old["file"] == file))], table])
     out.parent.mkdir(parents=True, exist_ok=True)

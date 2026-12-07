@@ -12,7 +12,7 @@ from rasterio.enums import Resampling
 from rasterio.transform import from_origin
 from rasterio.warp import reproject
 
-from .comparison import overall_agreement, pixel_table
+from .comparison import overall_agreement, pixel_table, stamp_warning
 from .contracts import CLASS_COLOURS, CLASS_IDS
 from .georef import georeference, save_geotiff
 from .outputs import Recorder
@@ -104,7 +104,7 @@ def crop(classes, grid, bounds):
     return classes[r0:r1, c0:c1], extent
 
 
-def headline(file, geo, classes, maps, bounds, method):
+def headline(file, geo, classes, maps, bounds, method, warning=None):
     colours = ListedColormap(["white", *[CLASS_COLOURS[n] for n in CLASS_IDS]])
     rows, columns = classes.shape
     left, top = geo["transform"] @ (0, 0)
@@ -137,6 +137,7 @@ def headline(file, geo, classes, maps, bounds, method):
                         for n in CLASS_IDS], loc="lower center", ncol=len(CLASS_IDS), frameon=False, fontsize=8)
     fig.suptitle(f"The same patch at different scales ({file}). The CanSat shows present-day "
                  "detail only; it does not measure change.", fontsize=11)
+    stamp_warning(fig, warning)
     return fig
 
 
@@ -179,8 +180,10 @@ def run_scales(images_result, surfaces_result, info, config):
             ax.set_xlabel("share of the largest class inside a 10 m pixel")
             ax.set_ylabel("Sentinel-2 pixels")
             ax.set_title(f"Purity, {path.name} ({len(pixels)} pixels)", fontsize=9)
+            stamp_warning(fig, surfaces_result.get("label_warning"))
             recorder.figure(fig, "figures", run, f"purity_{path.stem}.png")
-        recorder.figure(headline(path.name, geo, classes, maps, bounds, surfaces_result["method"]),
+        recorder.figure(headline(path.name, geo, classes, maps, bounds, surfaces_result["method"],
+                                 surfaces_result.get("label_warning")),
                         "figures", run, f"scales_{path.stem}.png")
         result["patches"].append({
             "id": path.stem, "rmse_m": geo["rmse_m"], "file": path.name, "table": table, "pixels": pixels,
@@ -188,12 +191,41 @@ def run_scales(images_result, surfaces_result, info, config):
             "satellite": {s: crop(m[0], m[1], bounds) for s, m in maps.items()},
             **agreement_figures(pixels)})
     from .comparison import run_comparison
+    extra = {"label_warning": surfaces_result.get("label_warning"),
+             "human_only": human_only_agreement(surfaces_result, georeferenced, maps, config)}
     result["comparison"] = run_comparison(result["patches"], maps, {s: m[1] for s, m in maps.items()},
-                                          info, index, config, recorder)
+                                          info, index, config, recorder, extra)
     if not any(len(p["pixels"]) for p in result["patches"]):
         result["reason"] = ("no georeferenced footprint overlaps the satellite maps: compare "
                             "surface types side by side instead")
     return result, recorder.written
+
+
+def human_only_agreement(surfaces_result, georeferenced, maps, config):
+    """Agreement at 10 m from a model trained on hand labels only, when prefilled labels were used.
+
+    None when no label was prefilled. A reason when too few images were labelled by hand.
+    """
+    if not surfaces_result.get("label_warning"):
+        return None
+    human = surfaces_result.get("maps_human_only")
+    sentinel = maps.get("sentinel2")
+    if not human or sentinel is None:
+        return {"status": "not measured",
+                "reason": f"fewer than {config['surfaces']['min_images']} images have hand labels (surfaces.min_images)"}
+    tables = []
+    for path, geo in georeferenced:
+        work = human[path.name]
+        classes = ground_classes(work, geo, work.shape[1] / geo_source_width(path))
+        _, pixels, _, _ = compare(classes, geo, config, sentinel[0], sentinel[1])
+        if len(pixels):
+            tables.append(pixels)
+    if not tables:
+        return {"status": "not measured", "reason": "no covered satellite pixels"}
+    everything, mappable, count = overall_agreement(pd.concat(tables, ignore_index=True))
+    return {"status": "measured", "images": surfaces_result.get("human_only_images"),
+            "agreement_all": everything, "agreement_without_other_and_shade": mappable,
+            "mappable_pixels": count}
 
 
 def agreement_figures(pixels):
