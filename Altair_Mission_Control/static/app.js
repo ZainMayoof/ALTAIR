@@ -24,7 +24,7 @@ function renderModel(p){const c=$('model'),g=c.getContext('2d'),w=c.width,h=c.he
   const views=[{x:w*.26,label:'ROLL',angle:roll},{x:w*.74,label:'PITCH',angle:pitch}];
   g.lineJoin='round';g.lineCap='round';g.textAlign='center';
   for(const view of views){
-    const cy=h*.46, radius=88;
+    const cy=h*.40, radius=82;
     g.save();g.translate(view.x,cy);
     g.strokeStyle='#263b50';g.lineWidth=1;g.beginPath();g.arc(0,0,radius,0,Math.PI*2);g.stroke();
     for(let i=0;i<36;i++){const a=i*Math.PI/18,inner=radius-(i%9===0?9:4);g.beginPath();g.moveTo(Math.sin(a)*inner,-Math.cos(a)*inner);g.lineTo(Math.sin(a)*radius,-Math.cos(a)*radius);g.stroke();}
