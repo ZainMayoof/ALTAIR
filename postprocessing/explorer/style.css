@@ -1,0 +1,222 @@
+/* ALTAIR explorer. Team colours from the MCR and the ALTAIR emblem: navy, blue
+   and gold on white, one typeface (Montserrat). No boxes, no shadows. */
+
+@font-face {
+  font-family: "Montserrat";
+  src: url("static/Montserrat.ttf") format("truetype");
+  font-weight: 100 900;
+}
+
+:root {
+  --paper: #FFFFFF;
+  --paper-2: #F2F4F8;       /* side column, as the old sidebar */
+  --ink: #13213C;           /* navy */
+  --night: #101C36;         /* top bar, as the old header */
+  --ink-2: #586378;         /* muted text */
+  --rule: #DFE4EC;
+  --blue: #1D5D90;
+  --gold: #E5AE41;
+  --warn: #A26A00;          /* unreliable, synthetic */
+  --sans: Montserrat, "Segoe UI", sans-serif;
+  --side: 340px;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 14px/1.45 var(--sans);
+  font-variant-numeric: tabular-nums;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  overflow: hidden;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* ---------------------------------------------------------- top line */
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding: 8px 24px 6px;
+  background: var(--night);
+  border-bottom: 2px solid var(--gold);
+}
+.identity { display: flex; align-items: center; color: #FFFFFF; text-decoration: none; align-self: center; }
+#modes { display: flex; gap: 22px; margin-left: auto; align-self: center; }
+#modes button { padding: 4px 0; color: #C5D0E4; border-bottom: 2px solid transparent; }
+#modes button:hover { color: #FFFFFF; }
+#modes button.chosen { color: #FFFFFF; font-weight: 600; border-bottom-color: var(--gold); }
+.data-kind { color: var(--gold); font: 600 12px var(--sans); letter-spacing: .06em; text-transform: uppercase; }
+.data-kind:empty { display: none; }
+
+/* ---------------------------------------------------------- map and side */
+
+.stage { display: grid; grid-template-columns: 1fr var(--side); min-height: 0; }
+.map-area { position: relative; min-height: 0; }
+#map { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+body[data-mode="what_if"] #map { cursor: crosshair; }
+.note { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.position { position: absolute; right: 18px; bottom: 6px; margin: 0; font-size: 11px; color: var(--ink-2); }
+
+.side {
+  background: var(--paper-2);
+  padding: 22px 24px 24px;
+  overflow-y: auto;
+}
+.side h2 { font: 600 22px/1.15 var(--sans); margin: 0 0 4px; }
+.side .question { font: 400 14px/1.4 var(--sans); color: var(--ink-2); margin: 0 0 16px; max-width: 32ch; }
+.side h3 {
+  font: 700 11px/1.3 var(--sans);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--blue);
+  margin: 20px 0 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
+.side h3.unreliable { color: var(--warn); }
+.side p { margin: 8px 0; }
+.quiet { color: var(--ink-2); font-size: 12.5px; }
+.hint { color: var(--ink-2); font: 400 12.5px var(--sans); margin-top: 18px; }
+.unavailable { font: 500 14px var(--sans); color: var(--warn); }
+
+/* A row of words that switch something; the chosen word is underlined. */
+.choice { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0 10px; }
+.choice button { color: var(--ink-2); border-bottom: 1px solid transparent; }
+.choice button:hover { color: var(--ink); }
+.choice button.chosen { color: var(--ink); font-weight: 600; border-bottom: 2px solid var(--gold); }
+
+/* name ...... value, aligned, no table lines */
+.rows { display: grid; grid-template-columns: 1fr auto; gap: 3px 14px; margin: 4px 0 0; }
+.rows dt { color: var(--ink-2); }
+.rows dd { margin: 0; text-align: right; max-width: 190px; font-weight: 600; }
+.rows dt { min-width: 0; }
+.rows dd[title] { cursor: help; }
+
+/* name | then | now */
+.columns { display: grid; grid-template-columns: 1fr auto auto; gap: 3px 16px; align-items: baseline; }
+.columns .head { font: 500 11px var(--sans); color: var(--ink-2); text-align: right; }
+.columns .name { color: var(--ink-2); }
+.columns span:not(.name):not(.head) { text-align: right; white-space: nowrap; }
+.columns span[title] { cursor: help; }
+.columns .nm { font: 400 11.5px var(--sans); color: var(--ink-2); }
+
+.legend { list-style: none; padding: 0; margin: 4px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
+.legend li { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.swatch { width: 14px; height: 10px; flex: none; outline: 1px solid rgba(19, 33, 60, 0.25); }
+.ramp { display: grid; grid-template-columns: 1fr 1fr; margin: 6px 0 2px; font-size: 12px; color: var(--ink-2); }
+.ramp-bar { grid-column: 1 / 3; height: 10px; outline: 1px solid rgba(19, 33, 60, 0.25); }
+.ramp-high { text-align: right; }
+
+/* ---------------------------------------------------------- note on the map */
+
+.note text {
+  font: 500 13px var(--sans);
+  fill: var(--ink);
+  paint-order: stroke;
+  stroke: rgba(255, 255, 255, 0.92);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.note .note-title { font-size: 16px; font-weight: 600; }
+.note .note-small { font: 10px var(--sans); fill: var(--ink-2); }
+.note-dot { fill: none; stroke: var(--gold); stroke-width: 2.5; paint-order: stroke; }
+.note-leader { fill: none; stroke: var(--ink); stroke-width: 1.2; }
+
+/* ---------------------------------------------------------- drop */
+
+.chart { width: 100%; height: 170px; display: block; margin: 6px 0 2px; touch-action: none; cursor: ew-resize; }
+.chart-axis { stroke: var(--ink); }
+.chart-line { fill: none; stroke: var(--blue); stroke-width: 1.75; }
+.chart-cursor { stroke: var(--gold); stroke-width: 2; }
+.chart-mark { stroke: var(--rule); stroke-dasharray: 3 3; }
+.chart-tick, .chart-mark-label { font: 10px var(--sans); fill: var(--ink-2); }
+.chart-label { font: 500 11px var(--sans); fill: var(--ink-2); }
+.chart-empty { font: 400 12.5px var(--sans); fill: var(--ink-2); }
+.readout { font-size: 12px; color: var(--ink); white-space: pre; min-height: 1.4em; }
+.photo { margin: 6px 0; }
+.photo:empty { display: none; }
+.photo img { width: 100%; display: block; }
+.photo figcaption { font: 400 11.5px var(--sans); color: var(--ink-2); }
+
+/* ---------------------------------------------------------- evidence */
+
+.findings { list-style: none; padding: 0; margin: 0; }
+.findings li { border-top: 1px solid var(--rule); }
+.findings li:last-child { border-bottom: 1px solid var(--rule); }
+.findings button { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; width: 100%; padding: 7px 0; text-align: left; }
+.findings button:hover .finding-title { text-decoration: underline; text-underline-offset: 3px; }
+.findings li.chosen .finding-title { color: var(--blue); font-weight: 600; }
+.status { color: var(--ink); }
+.status.unreliable, .status.not-supported { color: var(--warn); }
+.status.not-measured { color: var(--ink-2); }
+.finding-value { white-space: nowrap; font-weight: 600; }
+.proof { margin: 0 0 9px 26px; font: 400 12.5px/1.45 var(--sans); color: var(--ink-2); }
+.proof .file { font: 11px var(--sans); }
+.key { font-size: 11.5px; color: var(--ink-2); word-spacing: 2px; }
+.proof .on-map { color: var(--ink); font-weight: 500; }
+
+/* ---------------------------------------------------------- year ruler */
+
+.bottom { border-top: 1px solid var(--rule); padding: 0 var(--side) 0 0; }
+body:not([data-mode="then_now"]) .bottom { display: none; }
+.ruler { width: 100%; height: 76px; display: block; cursor: pointer; touch-action: none; }
+.ruler-base { stroke: var(--ink); }
+.ruler-tick { stroke: var(--ink); stroke-width: 1.2; }
+.ruler-tick.projected { stroke: var(--blue); stroke-dasharray: 2 2; }
+.ruler-label { font: 11px var(--sans); fill: var(--ink-2); text-anchor: middle; }
+.ruler-mark { fill: var(--gold); stroke: var(--ink); stroke-width: 1; }
+.ruler-mark.projected { fill: var(--blue); }
+.ruler-year { font: 600 14px var(--sans); fill: var(--ink); text-anchor: middle; }
+.ruler-epoch { stroke: var(--ink-2); stroke-width: 1; }
+.ruler-epoch-label { font: 500 10.5px var(--sans); fill: var(--ink-2); text-anchor: middle; }
+
+/* ---------------------------------------------------------- problems */
+
+.problem { max-width: 60ch; margin: 18vh auto; padding: 0 24px; }
+.problem h1 { font: 600 26px var(--sans); }
+.problem pre { font: 14px var(--sans); border-left: 2px solid var(--gold); padding: 6px 12px; }
+.errors { position: fixed; left: 24px; bottom: 70px; margin: 0; color: var(--warn); font-size: 12px; }
+
+@media (max-width: 900px) {
+  .stage { grid-template-columns: 1fr; grid-template-rows: 55vh auto; }
+  .side { border-left: 0; border-top: 1px solid var(--rule); }
+  .bottom { padding-right: 0; }
+  body { overflow: auto; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.findings .legend, .findings .ramp { margin: 0 0 10px 26px; }
+
+/* ---------------------------------------------------------- adding drop files */
+
+.add-data { align-self: center; color: var(--night); background: var(--gold); font-weight: 600;
+            font-size: 13px; padding: 6px 14px; border-radius: 3px; }
+.add-data:hover { background: #F2C464; }
+.add label { display: flex; align-items: baseline; gap: 10px; margin: 6px 0 12px; }
+.drop-target { display: grid; gap: 4px; width: 100%; padding: 26px 12px; margin: 4px 0 10px; text-align: center;
+               border: 2px dashed var(--gold); border-radius: 4px; color: var(--ink); }
+.drop-target:hover, body.dragging .drop-target { background: rgba(229, 174, 65, 0.12); }
+.drop-target strong { font-size: 15px; }
+body.dragging .map-area { outline: 3px dashed var(--gold); outline-offset: -10px; }
+.run-name { flex: 1; font: 500 13px var(--sans); color: var(--ink); background: transparent;
+            border: 0; border-bottom: 1px solid var(--rule); padding: 3px 0; }
+.run-name:focus { outline: none; border-bottom-color: var(--gold); }
+.file-picker { display: none; }
+button.inline { color: var(--blue); text-decoration: underline; text-underline-offset: 3px; }
+.choice button.go { color: var(--ink); font-weight: 600; border-bottom: 2px solid var(--gold); }
+.choice button[disabled] { color: var(--rule); cursor: default; }
+.bad { color: var(--warn); }
+.problems { margin: 6px 0; padding-left: 18px; color: var(--warn); font-size: 12.5px; }
+.log { font: 11px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--ink-2); white-space: pre-wrap;
+       border-left: 2px solid var(--rule); padding-left: 8px; max-height: 180px; overflow: auto; }
+
+/* ---------------------------------------------------------- projection */
+
+.columns.four { grid-template-columns: 1fr auto auto auto; }
+.columns .up { color: var(--blue); font-weight: 600; }
+.columns .down { color: var(--warn); font-weight: 600; }

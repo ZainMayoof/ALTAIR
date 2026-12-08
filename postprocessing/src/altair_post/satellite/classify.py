@@ -6,6 +6,8 @@ method A (rules on indices) or method B (random forest trained on WorldCover).
 """
 
 import numpy as np
+from rasterio.enums import Resampling
+from rasterio.warp import reproject
 from scipy import ndimage
 from skimage.filters import threshold_otsu
 from sklearn.ensemble import RandomForestClassifier
@@ -81,6 +83,35 @@ def worldcover_labels(codes):
     labels = np.zeros(codes.shape, np.uint8)
     for code, value in WORLDCOVER_CLASSES.items():
         labels[codes == code] = value
+    return labels
+
+
+def class_fractions(labels, source, target):
+    """Share of each class inside every pixel of the target grid.
+
+    labels: class values on the source grid (WorldCover on the 10 m grid). Each class is
+    averaged onto the target grid (Landsat, 30 m), so a 30 m pixel gets the area share of
+    every class under it. The two grids are not aligned (Landsat edges fall on 15 m), which
+    averaging handles. Returns (classes, rows, columns) in the order of CLASSES.
+    """
+    out = np.zeros((len(CLASSES), target.height, target.width), np.float32)
+    for i, value in enumerate(CLASSES):
+        reproject((labels == value).astype(np.float32), out[i],
+                  src_transform=source.transform, src_crs=source.crs,
+                  dst_transform=target.transform, dst_crs=target.crs,
+                  resampling=Resampling.average)
+    return out
+
+
+def pure_labels(fractions, purity):
+    """Majority class of each coarse pixel, or 0 when no class fills at least `purity`.
+
+    Mixed pixels (a road beside sand, a shore) are left out of training, because a
+    30 m pixel that is 40% roof and 60% sand has no single correct label.
+    """
+    values = np.array(list(CLASSES), np.uint8)
+    labels = values[fractions.argmax(axis=0)]
+    labels[fractions.max(axis=0) < purity] = 0
     return labels
 
 

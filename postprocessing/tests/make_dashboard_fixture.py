@@ -47,6 +47,48 @@ def twin_export(folder, kind):
     return results["twin_descent"]
 
 
+def explorer_files(out, size=60):
+    """SYNTHETIC map explorer files (src/altair_post/contracts.py) on a small 60 x 60 grid."""
+    from altair_post.explorer_data import (b64, categorical_png, centi, class_legend,
+                                           transitions_map)
+    from altair_post.satellite.classify import COLOURS
+
+    before, after = classes(40, size), classes(50, size)
+    bounds = [50.556, 26.224, 50.607, 26.270]
+    out.json("explorer/grid.json", {
+        "crs": "EPSG:32639", "resolution_m": 30, "width": size, "height": size,
+        "bounds_utm": [455685, 2900565, 457485, 2902365], "bounds_lonlat": bounds,
+        "epochs": {"before": [1997, 2001], "after": [2022, 2026]}, "control_aoi": "SYNTHETIC",
+        "aoi_name": "SYNTHETIC"})
+    layers = []
+    for key, image in [("before", before), ("after", after)]:
+        name = f"explorer/layers/classes_{key}.png"
+        categorical_png(out.path(name), image, COLOURS)
+        layers.append({"id": f"classes_{key}", "mode": "then_now", "group": "classes",
+                       "title": f"SYNTHETIC classes {key}", "year": None, "epoch": key,
+                       "season": None, "png": name, "bounds_lonlat": bounds,
+                       "legend": class_legend(), "source": "SYNTHETIC", "caveat": None,
+                       "reliable": True})
+    out.json("explorer/layers.json", layers)
+    lst = np.where(after == C.CLASS_IDS["water"], 31.0, 45.0)
+    out.json("explorer/pixels.json", {
+        "shape": [size, size], "years": [2001, 2026], "scenes_per_year": [5, 5],
+        "classes_u8": b64(np.stack([before, after]).astype(np.uint8)),
+        "lst_cK_i16": {f"{s}_{k}": b64(centi(lst)) for s in ("aug_oct", "december")
+                       for k in ("before", "after")},
+        "transition_u8": b64(transitions_map(before, after)),
+        "reclaimed_u8": b64(((before == 1) & (after != 1)).astype(np.uint8))})
+    out.json("explorer/whatif.json", {
+        "status": "not run: SYNTHETIC fixture", "model": {"kind": "forest", "cv_r2": None,
+                                                         "cv_rmse_k": None, "gate": 0.5,
+                                                         "note": None},
+        "targets": [], "delta_cK_i16": {}, "rmse_k": None, "caveats": ["SYNTHETIC"]})
+    out.json("explorer/findings.json", [
+        {"id": i, "title": f"SYNTHETIC {i}", "value": None, "unit": None, "low": None,
+         "high": None, "status": "not measured", "evidence": None, "caveat": "SYNTHETIC fixture"}
+        for i in C.FINDING_IDS])
+
+
 def make_fixture(folder, twin="fit"):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -182,6 +224,7 @@ def make_fixture(folder, twin="fit"):
     if twin:
         from altair_post.export import twin_files
         twin_files(out, twin_export(folder, twin))
+    explorer_files(out)
     out.json("manifest.json", {"schema_version": C.SCHEMA_VERSION,
                                "built_at": "2000-01-01T00:00:00Z", "git_commit": "synthetic",
                                "data_kind": "synthetic", "run_id": "SYNTHETIC",

@@ -31,7 +31,7 @@ class Recorder:
 
     def text(self, text, kind, *parts):
         path = self.path(kind, *parts)
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         return self.done(path)
 
     def json(self, data, kind, *parts):

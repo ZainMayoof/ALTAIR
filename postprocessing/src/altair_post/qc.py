@@ -197,7 +197,7 @@ def run_qc(table, info, config):
     report, figure = tables / "qc_summary.md", figures / "qc_timeline.png"
 
     meta = write_meta(report, info["inputs"], parameters, config)
-    report.write_text(report_text(summary, info, config, meta["code_version"]))
+    report.write_text(report_text(summary, info, config, meta["code_version"]), encoding="utf-8")
     timeline_plot(table, info, config, meta["code_version"], figure)
     write_meta(figure, info["inputs"], parameters, config)
     return table, summary, [report, figure]

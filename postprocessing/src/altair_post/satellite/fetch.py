@@ -89,26 +89,32 @@ def search_sensor(catalog, sensor, config):
     return remove_duplicates([scene_record(sensor, i, config) for i in items])
 
 
-def search_all(config, refresh=False):
-    """Scene list from the cache, or from the catalogue the first time."""
-    path = cache_folder(config) / "search.json"
+def search_all(config, refresh=False, name="search.json", sensors=SENSORS):
+    """Scene list from the cache, or from the catalogue the first time.
+
+    name and sensors let a second search (for example December Landsat for the
+    thermal work) keep its own scene list beside the main one, never replacing it.
+    """
+    path = cache_folder(config) / name
     settings = config["satellite"]
     request = {"bbox": lonlat_bbox(config),
                **{k: settings[k] for k in ["stac_url", "months", "start_date",
                                            "end_date", "search_tile_cloud_pct"]}}
+    if list(sensors) != SENSORS:
+        request["sensors"] = list(sensors)
     if path.exists() and not refresh:
-        saved = json.loads(path.read_text())
+        saved = json.loads(path.read_text(encoding="utf-8"))
         if saved["request"] == request:
             return saved["scenes"]
         print("search settings changed: searching again")
     import pystac_client  # only needed when really searching
 
     catalog = pystac_client.Client.open(settings["stac_url"])
-    scenes = [s for sensor in SENSORS for s in search_sensor(catalog, sensor, config)]
+    scenes = [s for sensor in sensors for s in search_sensor(catalog, sensor, config)]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({
         "searched_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "request": request, "scenes": scenes}, indent=1))
+        "request": request, "scenes": scenes}, indent=1), encoding="utf-8")
     return scenes
 
 

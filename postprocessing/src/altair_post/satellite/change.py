@@ -6,8 +6,8 @@ from rasterio.enums import Resampling
 from rasterio.warp import reproject
 from scipy import ndimage
 
-from .classify import (BARE, BUILT, CLASS_KEYS, CLASSES, classify_forest, classify_rules,
-                       worldcover_labels)
+from .classify import (BARE, BUILT, CLASS_KEYS, CLASSES, VEGETATION, WATER, classify_forest,
+                       classify_rules, worldcover_labels)
 from .grid import make_grid
 from .preprocess import read_dn
 
@@ -169,16 +169,19 @@ def to_grid(values, source, target, resampling):
     return out
 
 
-def sensor_agreement(archive, model, years):
-    """The forest was trained on Sentinel-2: does it give the same on Landsat?"""
+def sensor_agreement(archive, model, years, landsat_model=None):
+    """Sentinel-2 map against Landsat map of the same years: do they give the same classes?
+
+    model classifies Sentinel-2; landsat_model (default: the same model) classifies Landsat.
+    """
     settings = archive.config["analysis"]
     maps = {}
-    for sensor in ("sentinel2", "landsat"):
+    for sensor, chosen in (("sentinel2", model), ("landsat", landsat_model or model)):
         stack = archive.stack(sensor, years)
         if stack is None:
             return None
         water = stack.water_map(settings["water_occurrence"])
-        maps[sensor] = classify_forest(model, stack.composite(), water)
+        maps[sensor] = classify_forest(chosen, stack.composite(), water)
     landsat = make_grid(archive.config, "landsat")
     coarse = to_grid(maps["sentinel2"], make_grid(archive.config, "sentinel2"), landsat,
                      Resampling.mode)
@@ -193,8 +196,11 @@ def sensor_agreement(archive, model, years):
             "agreement_pct": float(100 * (coarse[both] == maps["landsat"][both]).mean())}
 
 
-def since_reference(archive, model, year):
-    """WorldCover 2021 against current Sentinel-2. Method differences are mixed in."""
+def recent_maps(archive, model, year):
+    """WorldCover of the training year and the forest map of a recent Sentinel-2 year.
+
+    Returns (worldcover classes, recent classes, recent water occurrence) or None.
+    """
     stack = archive.stack("sentinel2", (year, year))
     training = str(archive.config["analysis"]["forest"]["training_year"])
     if stack is None or training not in archive.covers:
@@ -203,11 +209,133 @@ def since_reference(archive, model, year):
     water = stack.water_map(settings["water_occurrence"])
     now = classify_forest(model, stack.composite(), water)
     then = worldcover_labels(read_dn(archive.covers[training])["map"])
+    return then, now, stack.occurrence()
+
+
+def since_reference(archive, model, year, maps=None):
+    """WorldCover 2021 against current Sentinel-2. Method differences are mixed in.
+
+    A model trained on Landsat is applied to Sentinel-2 here: say so when reading it.
+    """
+    maps = maps or recent_maps(archive, model, year)
+    if maps is None:
+        return None
+    then, now, _ = maps
+    training = str(archive.config["analysis"]["forest"]["training_year"])
     both = (then > 0) & (now > 0)
     first, second = areas(then, both, 10), areas(now, both, 10)
     return pd.DataFrame([{"class": n, f"worldcover_{training}_ha": first[n],
                           f"sentinel2_{year}_ha": second[n],
                           "difference_ha": second[n] - first[n]} for n in CLASSES.values()])
+
+
+def in_band(occurrence, band):
+    """True where the share of water scenes lies inside the band (both ends included)."""
+    return np.isfinite(occurrence) & (occurrence >= band[0]) & (occurrence <= band[1])
+
+
+def water_loss_note(maps, band):
+    """Where WorldCover says water but the recent map says land: tidal or always dry?
+
+    Report only. 'Sometimes water' means water in a share of the recent scenes inside the
+    band (coast_check.sometimes_water): a tide or index effect is likely there.
+    """
+    then, now, occurrence = maps
+    lost = (then == WATER) & (now > 0) & (now != WATER)
+    hectares = 0.01  # one 10 m pixel
+    sometimes = in_band(occurrence, band)
+    never = np.isfinite(occurrence) & (occurrence < band[0])
+    rows = [{"part": "WorldCover water, recent map land (ha)", "area_ha": lost.sum() * hectares},
+            {"part": "of which sometimes water in recent scenes (tide or index)",
+             "area_ha": (lost & sometimes).sum() * hectares},
+            {"part": "of which never or rarely water in recent scenes",
+             "area_ha": (lost & never).sum() * hectares}]
+    for value, name in CLASSES.items():
+        if value != WATER:
+            rows.append({"part": f"recent class of the lost water: {name}",
+                         "area_ha": (lost & (now == value)).sum() * hectares})
+    return pd.DataFrame(rows)
+
+
+VEGETATION_PLACES = {
+    "water in the before epoch": "needs checking (possible algae, seagrass or wet tidal flat)",
+    "sometimes water (tidal) in either epoch": "needs checking (possible algae, seagrass or wet tidal flat)",
+    "land in both epochs": "",
+}
+
+
+def vegetation_check(maps, water_before, occurrence, band, resolution):
+    """Vegetation in the after epoch, split by what the pixel was before.
+
+    maps: {method: after-epoch class map}. Vegetation on pixels that were water, or that
+    are water only in some scenes, may be algae, seagrass or a wet tidal flat rather than
+    planted greenery. This table says how much; only human labels can say which.
+    """
+    hectares = resolution ** 2 / 10000
+    was_water = water_before == 1
+    tidal = (in_band(occurrence["before"], band) | in_band(occurrence["after"], band)) & ~was_water
+    places = {"water in the before epoch": was_water,
+              "sometimes water (tidal) in either epoch": tidal,
+              "land in both epochs": ~was_water & ~tidal}
+    rows = []
+    for method, class_map in maps.items():
+        vegetation = class_map == VEGETATION
+        total = vegetation.sum()
+        for place, mask in places.items():
+            count = (vegetation & mask).sum()
+            rows.append({"method": method, "place": place, "vegetation_ha": count * hectares,
+                         "share_of_vegetation_pct": 100 * count / total if total else np.nan,
+                         "note": VEGETATION_PLACES[place] if count else ""})
+    return pd.DataFrame(rows)
+
+
+# Landsat sensors in scene ids. Landsat 8 and 9 carry the same kind of instrument (OLI).
+PLATFORMS = {"LT04": "Landsat 4/5", "LT05": "Landsat 4/5", "LE07": "Landsat 7",
+             "LC08": "Landsat 8/9", "LC09": "Landsat 8/9"}
+SENSOR_PAIRS = [("Landsat 4/5", "Landsat 7"), ("Landsat 7", "Landsat 8/9")]
+
+
+def compare_maps(first, second):
+    """Agreement between two class maps where both are observed."""
+    both = (first > 0) & (second > 0)
+    row = {"pixels": int(both.sum()),
+           "agreement_pct": 100 * float((first[both] == second[both]).mean()) if both.any() else np.nan}
+    land = both & (first != WATER) & (second != WATER)
+    swap = land & (((first == BUILT) & (second == BARE)) | ((first == BARE) & (second == BUILT)))
+    row["built_bare_swap_pct_of_land"] = 100 * swap.sum() / land.sum() if land.any() else np.nan
+    for value, name in CLASSES.items():
+        a, b = (first == value) & both, (second == value) & both
+        union = (a | b).sum()
+        row[f"overlap_pct_{CLASS_KEYS[name]}"] = 100 * (a & b).sum() / union if union else np.nan
+    return row
+
+
+def landsat_sensor_agreement(archive, models):
+    """Same year, different Landsat sensors: do they give the same classes?
+
+    models: {name: model or None}. None means the rules (method A), which need no training.
+    Only years in which both sensors of a pair have accepted scenes are compared. Landsat 7
+    after May 2003 has stripes; its composite fills them from other scenes of the year.
+    """
+    settings = archive.config["analysis"]
+    log = archive.log[(archive.log["sensor"] == "landsat") & archive.log["used"].astype(bool)]
+    rows = []
+    for year in sorted(log["date"].str[:4].astype(int).unique()):
+        stack = archive.stack("landsat", (year, year))
+        groups = pd.Series([PLATFORMS.get(i[:4], i[:4]) for i in stack.ids])
+        for first, second in SENSOR_PAIRS:
+            picks = [np.flatnonzero(groups == g) for g in (first, second)]
+            if not all(len(p) for p in picks):
+                continue
+            for name, model in models.items():
+                method = "rules" if model is None else "forest"
+                found = [classify(method, stack.composite(p),
+                                  stack.water_map(settings["water_occurrence"], p), model, settings)
+                         for p in picks]
+                rows.append({"year": year, "first": first, "second": second, "model": name,
+                             "scenes_first": len(picks[0]), "scenes_second": len(picks[1]),
+                             **compare_maps(*found)})
+    return pd.DataFrame(rows)
 
 
 def surface_temperature(stack, before_water, after_water):

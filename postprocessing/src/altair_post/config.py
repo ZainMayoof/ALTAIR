@@ -9,7 +9,7 @@ def load_config(path="config.yaml"):
     path = Path(path).resolve()
     if not path.exists():
         raise FileNotFoundError(f"config file not found: {path}")
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         config = yaml.safe_load(f)
     config["_file"] = path
     config["_root"] = path.parent

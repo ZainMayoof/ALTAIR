@@ -125,7 +125,7 @@ def satellite_row(config, req):
     path = config["paths"]["tables"] / "satellite" / "change_summary.json"
     if not path.exists():
         return row(*title, UNKNOWN, reason="run: python -m altair_post change")
-    summary = json.loads(path.read_text())
+    summary = json.loads(path.read_text(encoding="utf-8"))
     count = len(summary["scenes"])
     note = "" if summary["epochs_approved"] else "epochs are provisional"
     if not summary["human_labels"]:

@@ -1,0 +1,741 @@
+// The five modes. Each mode has two jobs:
+//   scene(app)  -> what the map draws (layers, swipe, overlays)
+//   side(app)   -> the plain text in the side column (built with el())
+// One fact lives in one mode only, so nothing is repeated between modes.
+
+import { lineChart } from "./chart.js";
+import { CLASS_COLOURS } from "./note.js";
+
+// ------------------------------------------------------------- small helpers
+
+export function el(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attributes)) {
+    if (key === "onclick") node.addEventListener("click", value);
+    else if (value !== null && value !== undefined && value !== false) node.setAttribute(key, value);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+function findLayer(data, match) {
+  return data.layers.find(layer => Object.entries(match).every(([k, v]) => layer[k] === v)) || null;
+}
+
+// Numbers with their unit; missing values say so instead of showing 0.
+export function show(value, unit = "", digits = 1) {
+  if (value === null || value === undefined || Number.isNaN(value)) return "not measured";
+  const text = Math.abs(value) >= 100 ? Math.round(value).toLocaleString("en-GB")
+                                      : Number(value).toFixed(digits);
+  return unit === "%" ? `${text}%` : unit ? `${text} ${unit}` : text;
+}
+
+function signed(value, unit, digits = 1) {
+  if (value === null || value === undefined) return "not measured";
+  return (value > 0 ? "+" : value < 0 ? "−" : "") + show(Math.abs(value), unit, digits);
+}
+
+function range(low, high, unit, digits = 1) {
+  if (low === null || high === null || low === undefined || high === undefined) return null;
+  return `${show(low, "", digits)} to ${show(high, unit, digits)}`;
+}
+
+// A row of words acting as a switch; the chosen word is underlined.
+function choice(options, current, onPick) {
+  return el("p", { class: "choice" }, options.map(([value, label]) =>
+    el("button", { type: "button", class: value === current ? "chosen" : null,
+                   "aria-pressed": String(value === current), onclick: () => onPick(value) }, label)));
+}
+
+function legend(layer) {
+  if (!layer || !layer.legend) return null;
+  const l = layer.legend;
+  if (l.type === "categorical") {
+    return el("ul", { class: "legend" }, l.items.map(item =>
+      el("li", {}, el("span", { class: "swatch", style: `background:${item.colour}` }), item.label)));
+  }
+  const ramp = `linear-gradient(to right, ${l.colours.join(", ")})`;
+  return el("div", { class: "ramp" },
+    el("span", { class: "ramp-bar", style: `background:${ramp}` }),
+    el("span", { class: "ramp-low" }, show(l.min, l.unit, 0)),
+    el("span", { class: "ramp-high" }, show(l.max, l.unit, 0)));
+}
+
+function heading(title, question) {
+  return [el("h2", {}, title), el("p", { class: "question" }, question)];
+}
+
+// Rows of "name ........ value" without a table border.
+function rows(entries) {
+  return el("dl", { class: "rows" }, entries.flatMap(([name, value, hint]) =>
+    [el("dt", {}, name), el("dd", { title: hint || null }, value)]));
+}
+
+const CLASS_KEYS = { water: "water", built_up: "built-up", bare_reclaimed: "bare or reclaimed", vegetation: "vegetation" };
+
+// ------------------------------------------------------------- then and now
+
+function classLayer(data, year) {
+  const years = data.layers.filter(l => l.group === "classes" && l.year !== null).map(l => l.year);
+  const usable = years.filter(y => y <= year);
+  const chosen = usable.length ? Math.max(...usable) : Math.min(...years);
+  return findLayer(data, { group: "classes", year: chosen });
+}
+
+function latestClassYear(data) {
+  return Math.max(...data.layers.filter(l => l.group === "classes" && l.year !== null).map(l => l.year));
+}
+
+const thenNow = {
+  id: "then_now", title: "Then and now", key: "1",
+  scene(app) {
+    const { data, state } = app;
+    const view = state.view;
+    const year = app.ruler.year;
+    const projected = app.ruler.projected.has(year);
+    if (view === "change") {
+      const layer = findLayer(data, { group: "change" });
+      return { left: layer };
+    }
+    if (view === "photo") {
+      return { left: findLayer(data, { group: "true_colour", epoch: "before" }),
+               right: findLayer(data, { group: "true_colour", epoch: "after" }),
+               swipe: { left: epochText(data, "before"), right: epochText(data, "after") },
+               lines: shorelineLines(data) };
+    }
+    const latest = latestClassYear(data);
+    const left = classLayer(data, projected ? latest : year);
+    const right = findLayer(data, { group: "classes", year: latest });
+    const scene = { left, right: year === latest || projected ? null : right,
+                    swipe: year === latest || projected ? null : { left: String(left.year), right: String(latest) } };
+    if (projected) scene.caption = projectionCaption(data, year);
+    else if (left && left.reliable === false) scene.dim = `unreliable: ${left.caveat || "see notes"}`;
+    return scene;
+  },
+  side(app) {
+    const { data, state } = app;
+    const year = app.ruler.year;
+    const pick = view => { state.view = view; app.render(); };
+    const options = [["classes", "Land cover"], ["photo", "Photo"], ["change", "What changed"]];
+    const out = [...heading("Then and now", "How much water became land, and what is it now?"),
+                 choice(options, state.view, pick)];
+    if (state.view === "change") {
+      out.push(legend(findLayer(data, { group: "change" })), changeNote(data));
+      return out;
+    }
+    if (state.view === "photo") {
+      out.push(el("p", { class: "quiet" }, "Landsat median image of each period. Drag the line to compare."));
+      if (data.shorelines) out.push(el("p", { class: "quiet" }, "Lines: shoreline then (dashed) and now."));
+      return out;
+    }
+    out.push(legend(classLayer(data, latestClassYear(data))));
+    out.push(app.ruler.projected.has(year) ? projectionBlock(data, year, app) : areaBlock(data, year));
+    out.push(el("p", { class: "hint" }, "Drag the year along the ruler, or use ← →. Click the map for a spot's story."));
+    return out;
+  },
+};
+
+function epochText(data, key) {
+  const years = data.grid.epochs && data.grid.epochs[key];
+  return years ? `${years[0]}–${years[1]}` : key;
+}
+
+function shorelineLines(data) {
+  if (!data.shorelines) return [];
+  return data.shorelines.features.filter(f => f.geometry && f.geometry.type === "LineString").map(f => ({
+    points: f.geometry.coordinates,
+    colour: f.properties.epoch === "before" ? "#13213C" : "accent",
+    dash: f.properties.epoch === "before" ? [4, 3] : [],
+    width: 1.4,
+  }));
+}
+
+function areaBlock(data, year) {
+  const table = data.tables.area_timeseries;
+  if (!table) return el("p", { class: "quiet" }, "Areas: not measured (no area table exported).");
+  const study = table.filter(r => r.year === year && (r.aoi === "study" || r.aoi === data.grid.aoi_name));
+  if (!study.length) return el("p", { class: "quiet" }, `${year}: no usable satellite scenes.`);
+  const scenes = study[0].n_scenes;
+  return el("div", {}, el("h3", {}, `${year}, ${scenes} scene${scenes === 1 ? "" : "s"}`),
+    rows(study.map(r => [CLASS_KEYS[r.class] || r.class, `${show(r.area_ha, "ha", 0)}  ${show(100 * r.fraction, "%", 0)}`,
+                         range(r.ci_low, r.ci_high, "ha", 0) ? `95% range ${range(r.ci_low, r.ci_high, "ha", 0)}` : null])));
+}
+
+// The words above the map in a projected year: what it is and what the map shows.
+function projectionCaption(data, year) {
+  return { title: `${year ? year + ": " : ""}prediction from the trend, shares only`,
+           detail: `The map is ${latestClassYear(data)}, the last real year. The trend gives how much of each class, not where.` };
+}
+
+// Per class: share now (last mapped year), share in the projected year, and the
+// change. Shares of the whole area only: the trend cannot say which spot changes.
+const projectionScheme = { value: "3 classes" };
+
+function projectionBlock(data, year, app) {
+  const table = data.tables.projection_shares;
+  if (!table) return el("p", { class: "quiet" }, "Projection: not measured.");
+  const hectaresPerPixel = data.grid.resolution_m ** 2 / 10000;
+  const schemes = [...new Set(table.map(r => r.scheme))];
+  const scheme = schemes.includes(projectionScheme.value) ? projectionScheme.value : schemes[0];
+  const blocks = [el("p", { class: "quiet" }, `Share of each class in ${year} if the 2013–2026 trend continues.`),
+    schemes.length > 1 ? choice(schemes.map(x => [x, x]), scheme,
+                                v => { projectionScheme.value = v; app.render(); }) : null];
+  for (const area of [...new Set(table.map(r => r.area))]) {
+    const rowsHere = table.filter(r => r.area === area && r.scheme === scheme);
+    const future = rowsHere.filter(r => r.year === year && r.kind === "projected");
+    const observedYears = rowsHere.filter(r => r.kind === "observed").map(r => r.year);
+    if (!future.length || !observedYears.length) continue;
+    const now = Math.max(...observedYears);
+    const reliable = String(future[0].reliable).trim().toLowerCase() === "reliable";
+    blocks.push(el("h3", { class: reliable ? null : "unreliable" },
+                   `${area}${reliable ? "" : " (not reliable: failed its backtest)"}`));
+    const cells = [el("span", {}), el("span", { class: "head" }, String(now)),
+                   el("span", { class: "head" }, String(year)), el("span", { class: "head" }, "change")];
+    for (const r of future) {
+      const before = rowsHere.find(x => x.year === now && x.class === r.class && x.kind === "observed");
+      const points = before ? 100 * (r.share - before.share) : null;
+      const hectares = before && r.pixels != null ? (r.share - before.share) * r.pixels * hectaresPerPixel : null;
+      const spread = range(r.ci_low != null ? 100 * r.ci_low : null, r.ci_high != null ? 100 * r.ci_high : null, "%", 0);
+      cells.push(el("span", { class: "name" }, r.class),
+                 el("span", {}, before ? show(100 * before.share, "%", 0) : "not measured"),
+                 el("span", { title: spread ? `95% range ${spread}` : null }, show(100 * r.share, "%", 0)),
+                 el("span", { class: points === null ? "nm" : points > 0.5 ? "up" : points < -0.5 ? "down" : null,
+                              title: hectares !== null ? `${signed(hectares, "ha", 0)}` : null },
+                    points === null ? "not measured" : signed(points, "pts", 1)));
+    }
+    blocks.push(el("div", { class: "columns four" }, cells));
+  }
+  return el("div", {}, blocks);
+}
+
+function changeNote(data) {
+  const pixels = data.pixels;
+  if (!pixels || !pixels.transition) return null;
+  const hectares = data.grid.resolution_m ** 2 / 10000;
+  const count = value => pixels.transition.reduce((n, v) => n + (v === value ? 1 : 0), 0) * hectares;
+  return rows([["water to built-up", show(count(3), "ha", 0)], ["water to bare", show(count(4), "ha", 0)],
+               ["water to vegetation", show(count(5), "ha", 0)], ["land to water", show(count(6), "ha", 0)]]);
+}
+
+// ------------------------------------------------------------- heat
+
+const heat = {
+  id: "heat", title: "Heat", key: "2",
+  scene(app) {
+    const { data, state } = app;
+    const group = state.measure;
+    const pick = epoch => findLayer(data, { group, season: state.season, epoch });
+    return { left: pick("before"), right: pick("after"), swipe: { left: "then", right: "now" } };
+  },
+  side(app) {
+    const { data, state } = app;
+    const redraw = () => app.render();
+    const out = [...heading("Surface heat", "How much hotter is the ground where the water used to be?"),
+      choice([["aug_oct", "August–October"], ["december", "December"]], state.season,
+             v => { state.season = v; redraw(); }),
+      choice([["heat", "Surface °C"], ["relative_heat", "Above open water"]], state.measure,
+             v => { state.measure = v; redraw(); }),
+      legend(findLayer(data, { group: state.measure, season: state.season, epoch: "after" }))];
+    out.push(classTemperatures(data, state.season), transitionBlock(data, state.season));
+    out.push(el("p", { class: "quiet" }, "Landsat land surface at about 10:30 local time. Not air temperature."));
+    return out;
+  },
+};
+
+function classTemperatures(data, season) {
+  const table = data.tables.thermal_class_summary;
+  if (!table) return el("p", { class: "quiet" }, "Temperature by land cover: not measured.");
+  const here = table.filter(r => r.area === "study" && r.season === season);
+  const classes = [...new Set(here.map(r => r.class))];
+  const value = (cls, epoch) => here.find(r => r.class === cls && r.epoch === epoch) || {};
+  const cellFor = r => r.lst_median_c === null || r.lst_median_c === undefined
+    ? el("span", { class: "nm", title: "too few pixels of this class to measure" }, "not measured")
+    : el("span", { title: range(r.ci_low_c, r.ci_high_c, "°C") ? `95% range ${range(r.ci_low_c, r.ci_high_c, "°C")}` : null },
+                          show(r.lst_median_c, "°C"));
+  return el("div", {}, el("h3", {}, "Median surface by land cover"),
+    el("div", { class: "columns" },
+      el("span", {}), el("span", { class: "head" }, "then"), el("span", { class: "head" }, "now"),
+      classes.flatMap(cls => [el("span", { class: "name" }, CLASS_KEYS[cls] || cls),
+                              cellFor(value(cls, "before")), cellFor(value(cls, "after"))])));
+}
+
+const GROUP_NAMES = { water_to_built: "water to built-up", water_to_bare: "water to bare",
+  water_to_vegetation: "water to vegetation", stable_water: "stable water", stable_land: "stable land" };
+
+function transitionBlock(data, season) {
+  const table = data.tables.thermal_transitions;
+  if (!table) return null;
+  const here = table.filter(r => r.area === "study" && r.season === season && r.group !== "stable_land");
+  if (!here.length) return null;
+  return el("div", {}, el("h3", {}, "Warming beyond land that stayed land"),
+    rows(here.map(r => [GROUP_NAMES[r.group] || r.group, signed(r.change_vs_stable_land_c, "°C"),
+                         range(r.vs_stable_ci_low_c, r.vs_stable_ci_high_c, "°C")
+                           ? `95% range ${range(r.vs_stable_ci_low_c, r.vs_stable_ci_high_c, "°C")}, ${r.n_pixels} pixels` : null])));
+}
+
+// ------------------------------------------------------------- what if
+
+const TARGET_NAMES = { vegetation: "Vegetation", built_up: "Buildings", bare_reclaimed: "Bare fill" };
+
+const whatIf = {
+  id: "what_if", title: "What if", key: "3",
+  scene(app) {
+    const { data } = app;
+    const base = findLayer(data, { group: "heat", season: "aug_oct", epoch: "after" });
+    if (data.whatif.status !== "ok") return { left: base };
+    return { left: base, overlay: app.paint.canvas(), paint: true };
+  },
+  side(app) {
+    const { data } = app;
+    const out = heading("What if", "Paint a land use on reclaimed land and see the surface respond.");
+    if (data.whatif.status !== "ok") {
+      out.push(el("p", { class: "unavailable" }, data.whatif.status.replace(/^not run: /, "Not available: ")));
+      return out;
+    }
+    const paint = app.paint;
+    out.push(choice(data.whatif.targets.map(t => [t, TARGET_NAMES[t] || t]), paint.target,
+                    t => { paint.setTarget(t); app.render(); }));
+    out.push(choice([[1, "Fine"], [3, "Medium"], [6, "Broad"]], paint.brush,
+                    b => { paint.brush = b; app.render(); }));
+    const result = paint.summary();
+    out.push(rows([
+      ["Painted", show(result.hectares, "ha", 1)],
+      ["Mean change there", result.count ? signed(result.mean, "°C") : "paint to see"],
+      ["Over all reclaimed land", result.count && result.reclaimedMean !== null ? signed(result.reclaimedMean, "°C", 2) : "—"],
+      ["Typical model error", `± ${show(data.whatif.rmse_k ?? data.whatif.model.cv_rmse_k, "°C")} per pixel`],
+    ]));
+    out.push(el("p", { class: "choice" }, el("button", { type: "button", onclick: () => { paint.clear(); app.render(); } },
+                                           "Clear painting")));
+    const m = data.whatif.model || {};
+    out.push(el("p", { class: "quiet", title: m.note || null },
+      `Model: ${m.kind}, explains ${show(m.cv_r2 == null ? null : 100 * m.cv_r2, "%", 0)} of the differences between places (tested on unseen blocks). ` +
+      "Aug–Oct surface, not air."));
+    out.push(el("p", { class: "hint" }, "Paint inside the gold outline (reclaimed land). Hold Shift to move the map."));
+    return out;
+  },
+};
+
+// Painting state lives outside the modes so it survives switching modes.
+export class Painter {
+  constructor(data) {
+    this.data = data;
+    const { width, height } = data.grid;
+    this.painted = new Uint8Array(width * height);
+    this.target = (data.whatif.targets || [])[0];
+    this.brush = 3;
+    this.offscreen = document.createElement("canvas");
+    this.offscreen.width = width;
+    this.offscreen.height = height;
+  }
+  delta() { return this.data.whatif.delta[this.target]; }
+  // Painting is allowed on reclaimed land where the model gives a change.
+  allowed(i) {
+    const reclaimed = this.data.pixels && this.data.pixels.reclaimed;
+    return this.delta()[i] !== -32768 && (!reclaimed || reclaimed[i] === 1);
+  }
+  setTarget(target) { this.target = target; }
+  clear() { this.painted.fill(0); }
+
+  // Paint a round brush; only pixels where the model allows the change count.
+  paintAt(column, row) {
+    const { width, height } = this.data.grid;
+    const delta = this.delta();
+    const r = this.brush;
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const c = Math.floor(column) + dx, w = Math.floor(row) + dy;
+        if (dx * dx + dy * dy > r * r || c < 0 || w < 0 || c >= width || w >= height) continue;
+        const i = w * width + c;
+        if (this.allowed(i)) this.painted[i] = 1;
+      }
+    }
+  }
+
+  summary() {
+    const delta = this.delta();
+    const reclaimed = this.data.pixels && this.data.pixels.reclaimed;
+    // "Over all reclaimed land": the painted change spread over every reclaimed pixel
+    // (unpainted reclaimed pixels count as no change).
+    let count = 0, sum = 0, reclaimedCount = 0;
+    for (let i = 0; i < this.painted.length; i++) {
+      if (reclaimed && reclaimed[i]) reclaimedCount++;
+      if (this.painted[i] && this.allowed(i)) { count++; sum += delta[i] / 100; }
+    }
+    const hectares = count * this.data.grid.resolution_m ** 2 / 10000;
+    return { count, hectares, mean: count ? sum / count : null,
+             reclaimedMean: reclaimedCount ? sum / reclaimedCount : null };
+  }
+
+  // Where painting is allowed: a faint tint, with its edge drawn firmly so the
+  // reclaimed land reads as an outlined shape. Painted pixels show their change.
+  canvas() {
+    const { width, height } = this.data.grid;
+    const context = this.offscreen.getContext("2d");
+    const image = context.createImageData(width, height);
+    const delta = this.delta();
+    const allowed = i => i >= 0 && i < delta.length && this.allowed(i);
+    for (let i = 0; i < delta.length; i++) {
+      if (!allowed(i)) continue;
+      const column = i % width;
+      const edge = (column === 0 || !allowed(i - 1)) || (column === width - 1 || !allowed(i + 1)) ||
+                   !allowed(i - width) || !allowed(i + width);
+      const [r, g, b, a] = this.painted[i] ? changeColour(delta[i] / 100)
+                         : edge ? [229, 174, 65, 235] : [229, 174, 65, 55];
+      image.data.set([r, g, b, a], i * 4);
+    }
+    context.putImageData(image, 0, 0);
+    return this.offscreen;
+  }
+}
+
+// Blue = cooler, orange = hotter (PuOr-like, colour-blind safe), 0 = pale.
+function changeColour(value) {
+  const t = Math.max(-1, Math.min(1, value / 6));
+  const cool = [45, 0, 75], warm = [179, 88, 6], pale = [247, 247, 247];
+  const end = t < 0 ? cool : warm;
+  const f = Math.abs(t);
+  return [...pale.map((p, i) => Math.round(p + (end[i] - p) * f)), 235];
+}
+
+// ------------------------------------------------------------- the drop
+
+const drop = {
+  id: "drop", title: "The drop", key: "4",
+  scene(app) {
+    const { data } = app;
+    const base = findLayer(data, { group: "true_colour", epoch: "after" }) ||
+                 findLayer(data, { group: "classes", year: latestClassYear(data) });
+    const lines = (data.footprints?.features || []).filter(f => f.geometry?.type === "Polygon")
+      .map(f => ({ points: f.geometry.coordinates[0], colour: "accent", width: 1.5 }));
+    const markers = [];
+    const tower = data.grid.tower;
+    if (tower && tower.lat != null && tower.lon != null) {
+      markers.push({ ...tower, label: data.grid.tower_confirmed ? "tower" : "tower (position not confirmed)" });
+    }
+    const fix = lastFix(data.tables.telemetry);
+    if (fix) markers.push({ ...fix, label: "last GPS fix" });
+    const { zones } = landingZones(data);
+    zones.forEach(z => lines.push({ points: z.ring, colour: "accent", width: 1.5 }));
+    // Zoom to the tower and the landing rings (with room around them).
+    let focus = null;
+    const points = [...zones.flatMap(z => z.ring), ...markers.map(m => [m.lon, m.lat])];
+    if (points.length) {
+      const lons = points.map(p => p[0]), lats = points.map(p => p[1]);
+      const padLon = Math.max(Math.max(...lons) - Math.min(...lons), 0.004) * 0.6;
+      const padLat = Math.max(Math.max(...lats) - Math.min(...lats), 0.004) * 0.6;
+      focus = [Math.min(...lons) - padLon, Math.min(...lats) - padLat,
+               Math.max(...lons) + padLon, Math.max(...lats) + padLat];
+    }
+    return { left: base, lines, markers, labels: zones.map(z => z.label), focus };
+  },
+  side(app) {
+    const { data } = app;
+    const f = data.flight || {};
+    const dropped = f.flight_detected === true;
+    const day = (f.start_utc || "").slice(0, 10);
+    if (adding.open) return [addBlock(app)];
+    const out = heading(dropped ? "The drop" : "Ground test, no drop",
+                        dropped ? `Run ${f.run_id}, ${day}` : `Run ${f.run_id || "not recorded"}, ${day}. No release was detected.`);
+    const telemetry = data.tables.telemetry || [];
+    // SVG elements need the SVG namespace, so this one is not made with el().
+    const chartBox = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    chartBox.setAttribute("class", "chart");
+    chartBox.setAttribute("aria-label", "time series; drag to scrub");
+    const readout = el("p", { class: "readout" }, "Drag along the chart.");
+    const photo = el("figure", { class: "photo" });
+    out.push(chartBox, readout, photo);
+    if (dropped) {
+      out.push(rows([
+        ["Release height", withUncertainty(f.release_height_m, "m")],
+        ["Descent rate", withUncertainty(f.descent_rate_ms, "m/s"), "Team target 5 to 7.37 m/s (CDR)"],
+        ["Packets", f.packet_delivery?.value != null ? show(100 * f.packet_delivery.value, "%", 0) : `not measured${f.packet_delivery?.reason ? ": " + f.packet_delivery.reason : ""}`],
+      ]));
+    }
+    const placed = (data.footprints?.features || []).length;
+    out.push(el("p", { class: "quiet" }, placed
+      ? `${placed} photo footprint${placed === 1 ? "" : "s"} outlined on the map.`
+      : "Photos on the map: not placed (no georeferenced photos)."));
+    const landing = landingZones(data);
+    if (landing.zones.length) {
+      out.push(el("p", { class: "quiet" },
+        `Rings: where 90% of modelled landings fall for a ${landing.heights.join(", ")} m release ` +
+        `(December wind, ${landing.spots} model runs). Where it may land, not where it landed.`));
+    }
+    out.push(groundBlock(data), linkBlock(data));
+    // The chart needs its final size, so draw it after the column is on screen.
+    requestAnimationFrame(() => drawDropChart(app, chartBox, readout, photo, telemetry, dropped));
+    return out;
+  },
+};
+
+// Landing zones from the wind-drift model, around the tower. For each release
+// height, the ellipse that holds 90% of the modelled landing spots (from their
+// mean and spread). Only the measured height is shown once the drop gives one.
+const ZONE_SHARE = 0.9;
+function landingZones(data) {
+  const table = data.tables.twin_landing_points;
+  const tower = data.grid.tower;
+  if (!table || !table.length || !tower || tower.lat == null) return { zones: [], heights: [], spots: 0 };
+  const option = table[0].option;
+  const rows = table.filter(r => r.option === option && r.east_m != null && r.north_m != null);
+  let heights = [...new Set(rows.map(r => r.height_m))].sort((a, b) => a - b);
+  const measured = data.flight?.release_height_m?.value;
+  if (measured != null && heights.length) {
+    heights = [heights.reduce((a, b) => Math.abs(b - measured) < Math.abs(a - measured) ? b : a)];
+  }
+  const perDegree = 111320, cosLat = Math.cos(tower.lat * Math.PI / 180);
+  const toLonLat = (e, n) => [tower.lon + e / (perDegree * cosLat), tower.lat + n / perDegree];
+  const scale = Math.sqrt(-2 * Math.log(1 - ZONE_SHARE));   // 90% of a 2-D normal spread
+  const zones = heights.map(height => {
+    const here = rows.filter(r => r.height_m === height);
+    const n = here.length;
+    const me = here.reduce((s, r) => s + r.east_m, 0) / n, mn = here.reduce((s, r) => s + r.north_m, 0) / n;
+    let see = 0, snn = 0, sen = 0;
+    for (const r of here) { const e = r.east_m - me, q = r.north_m - mn; see += e * e; snn += q * q; sen += e * q; }
+    see /= n; snn /= n; sen /= n;
+    const mid = (see + snn) / 2, gap = Math.sqrt(((see - snn) / 2) ** 2 + sen ** 2);
+    const major = Math.sqrt(mid + gap) * scale, minor = Math.sqrt(Math.max(mid - gap, 0)) * scale;
+    const angle = 0.5 * Math.atan2(2 * sen, see - snn);
+    const ring = [];
+    for (let k = 0; k <= 64; k++) {
+      const t = 2 * Math.PI * k / 64;
+      const e = me + major * Math.cos(t) * Math.cos(angle) - minor * Math.sin(t) * Math.sin(angle);
+      const q = mn + major * Math.cos(t) * Math.sin(angle) + minor * Math.sin(t) * Math.cos(angle);
+      ring.push(toLonLat(e, q));
+    }
+    // label at the ring's southern-most point, where it does not cover the tower
+    const low = ring.reduce((a, b) => b[1] < a[1] ? b : a);
+    return { height, ring, label: { lon: low[0], lat: low[1], text: `${height} m` }, spots: n };
+  });
+  return { zones, heights, spots: zones.reduce((s, z) => s + z.spots, 0) };
+}
+
+// ------------------------------------------------------------- adding drop files
+// A quiet link at the foot of The drop. The files are checked by the explorer's own
+// server on this computer (python -m altair_post explore), then saved as a new run
+// folder and analysed. Nothing leaves the computer; an existing run is never replaced.
+
+// ?add in the address opens this straight away (handy to bookmark for drop day).
+const adding = { open: new URLSearchParams(location.search).has("add"), files: [], check: null, busy: false, result: null,
+                 runId: defaultRunId() };
+
+// DROP-<date>-<hour minute>, in this computer's local time (Bahrain on drop day).
+function defaultRunId() {
+  const d = new Date(), two = n => String(n).padStart(2, "0");
+  return `DROP-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}`;
+}
+
+function readAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+async function post(route) {
+  const files = await Promise.all(adding.files.map(async f => ({ name: f.name, data: await readAsBase64(f) })));
+  const response = await fetch(route, { method: "POST", headers: { "Content-Type": "application/json" },
+                                        body: JSON.stringify({ run_id: adding.runId, files }) });
+  if (!response.ok) throw new Error(response.status === 404
+    ? "this page was not opened with 'python -m altair_post explore', so it cannot save files"
+    : `the explorer server answered ${response.status}`);
+  return response.json();
+}
+
+async function recheck(app) {
+  adding.check = adding.files.length ? { checking: true } : null;
+  app.render();
+  if (!adding.files.length) return;
+  try { adding.check = await post("api/check"); }
+  catch (error) { adding.check = { ok: false, files: [], problems: [error.message] }; }
+  app.render();
+}
+
+// Open the panel (from the top bar or by dropping files anywhere on the page).
+export function openAdding(app, files = []) {
+  adding.open = true;
+  if (files.length) { adding.files = [...adding.files, ...files]; adding.result = null; }
+  app.state.mode = "drop";
+  app.render();
+  if (files.length) recheck(app);
+}
+
+function addBlock(app) {
+  const box = el("div", { class: "add" }, ...heading("Add drop data", "The files from today's drop. Checked first, then saved and analysed."));
+  const name = el("input", { type: "text", value: adding.runId, spellcheck: "false",
+                             "aria-label": "Run name", class: "run-name" });
+  name.addEventListener("change", () => { adding.runId = name.value.trim(); recheck(app); });
+  const picker = el("input", { type: "file", multiple: "multiple", class: "file-picker",
+    accept: ".zip,.csv,.txt,.log,.json,.yaml,.yml,.jpg,.jpeg,.png" });
+  picker.addEventListener("change", () => { adding.files = [...picker.files]; adding.result = null; recheck(app); });
+  box.append(el("label", { class: "quiet" }, "Run name ", name));
+  box.append(el("button", { type: "button", class: "drop-target", onclick: () => picker.click() },
+    el("strong", {}, "Drop files here"), el("span", {}, "or click to choose"),
+    el("span", { class: "quiet" }, "Mission Control ZIP (or telemetry CSV, SD log), flight_log.yaml, photos")), picker);
+
+  const check = adding.check;
+  if (check && check.checking) box.append(el("p", { class: "quiet" }, "Checking ..."));
+  if (check && check.files) {
+    const images = check.files.filter(f => f.kind === "image" && f.ok).length;
+    const listed = check.files.filter(f => !(f.kind === "image" && f.ok));
+    box.append(rows([...listed.map(f => [f.name, f.ok ? f.text : el("span", { class: "bad" }, f.text)]),
+                     ...(images ? [["photos", `${images}`]] : [])]));
+    box.append(el("p", { class: "choice" }, el("button", { type: "button",
+      onclick: () => { adding.files = []; adding.check = null; adding.result = null; app.render(); } }, "Start again")));
+  }
+  if (check && check.problems && check.problems.length) {
+    box.append(el("ul", { class: "problems" }, check.problems.map(p => el("li", {}, p))));
+  }
+  if (adding.busy) box.append(el("p", { class: "quiet" }, "Saving and analysing. This takes a minute or two."));
+  if (adding.result) {
+    box.append(el("p", { class: adding.result.ok ? "quiet" : "bad" },
+      adding.result.ok ? `Saved as ${adding.runId} and analysed.` : (adding.result.problems || []).join("; ")));
+    if (adding.result.log) box.append(el("pre", { class: "log" }, adding.result.log));
+    if (adding.result.ok) {
+      box.append(el("p", { class: "choice" }, el("button", { type: "button", onclick: () => location.reload() }, "Show the new results")));
+    }
+  }
+  const ready = check && check.ok && !adding.busy && !(adding.result && adding.result.saved);
+  box.append(el("p", { class: "choice" },
+    el("button", { type: "button", disabled: ready ? null : "disabled", class: ready ? "go" : null, onclick: async () => {
+      adding.busy = true; app.render();
+      try { adding.result = await post("api/add-run"); }
+      catch (error) { adding.result = { ok: false, problems: [error.message] }; }
+      adding.busy = false; app.render();
+    } }, "Save and analyse"),
+    el("button", { type: "button", onclick: () => { Object.assign(adding, { open: false, files: [], check: null, result: null }); app.render(); } }, "Close")));
+  return box;
+}
+
+function withUncertainty(entry, unit) {
+  if (!entry || entry.value === null || entry.value === undefined) return `not measured${entry?.reason ? ": " + entry.reason : ""}`;
+  return entry.uncertainty ? `${show(entry.value, unit)} ± ${show(entry.uncertainty, "", 1)}` : show(entry.value, unit);
+}
+
+function lastFix(telemetry) {
+  if (!telemetry) return null;
+  const fixed = telemetry.filter(r => typeof r.lat === "number" && typeof r.lon === "number" && r.lat !== 0);
+  return fixed.length ? { lat: fixed[fixed.length - 1].lat, lon: fixed[fixed.length - 1].lon } : null;
+}
+
+function drawDropChart(app, svg, readout, photo, telemetry, dropped) {
+  const series = telemetry.map(r => ({ t: r.t_rel_s, value: dropped ? r.height_m : r.temp_c, row: r }));
+  const label = dropped ? "Height above landing point, m" : "Air in the can (BMP180), °C";
+  const f = app.data.flight || {};
+  const start = Date.parse(f.start_utc);
+  const marks = [];
+  if (dropped && f.release_utc) marks.push({ t: (Date.parse(f.release_utc) - start) / 1000, label: "release" });
+  if (dropped && f.landing_utc) marks.push({ t: (Date.parse(f.landing_utc) - start) / 1000, label: "landed" });
+  const images = app.data.images || [];
+  lineChart(svg, { series, label, marks, onScrub: t => {
+    const near = series.reduce((best, p) => Math.abs(p.t - t) < Math.abs(best.t - t) ? p : best, series[0]);
+    const r = near.row;
+    readout.textContent = `${Math.round(near.t)} s   ${show(r.height_m, "m")}   ${show(r.temp_c, "°C")} air in can   ${show(r.pressure_hpa, "hPa")}`;
+    showPhoto(photo, images, start + t * 1000, app.data.root);
+  } });
+}
+
+function showPhoto(figure, images, when, root) {
+  figure.replaceChildren();
+  if (Number.isNaN(when)) return;
+  const timed = images.filter(i => i.time_utc && i.kept);
+  if (!timed.length) return;
+  const best = timed.reduce((a, b) => Math.abs(Date.parse(a.time_utc) - when) < Math.abs(Date.parse(b.time_utc) - when) ? a : b);
+  if (Math.abs(Date.parse(best.time_utc) - when) > 2000) return;
+  figure.append(el("img", { src: root + (best.thumb || best.file), alt: "drop photo" }),
+                el("figcaption", {}, `${show(best.height_m, "m")} above ground`));
+}
+
+function groundBlock(data) {
+  const table = data.tables.environment_windows;
+  if (!table) return el("p", { class: "quiet" }, "Ground readings: not measured.");
+  return el("div", {}, el("h3", {}, "Ground readings"),
+    rows(table.map(r => [`${r.period}, ${r.quantity === "temp_c" ? "temperature" : r.quantity === "rh_pct" ? "humidity" : r.quantity}`,
+                         r.status === "accepted" ? show(r.median, r.quantity === "rh_pct" ? "%" : "°C") : r.status,
+                         `${r.sensor}${r.reason ? ": " + r.reason : ""}`])));
+}
+
+function linkBlock(data) {
+  const table = data.tables.thermal_link;
+  if (!table || !table.length) return null;
+  const r = table[0];
+  if (r.lst_aug_oct_c === null) {
+    return el("p", { class: "quiet", title: r.note || null }, "Satellite surface here: not measured (position unknown).");
+  }
+  return el("div", {}, el("h3", {}, "Here, from space"),
+    rows(table.map(t => [t.class || t.place, `${show(t.lst_aug_oct_c, "°C")} surface`, `${t.thermal_pixels} thermal pixels`])));
+}
+
+// ------------------------------------------------------------- evidence
+
+const SYMBOLS = { "supported": "●", "not supported": "○", "unreliable": "◐", "not measured": "–" };
+const PROOF = {
+  h1_water: { group: "change" }, h1_developed: { group: "change" },
+  heat_reclaimed: { group: "relative_heat", season: "aug_oct", epoch: "after" },
+  heat_december: { group: "relative_heat", season: "december", epoch: "after" },
+  vegetation_check: { group: "classes", latest: true },
+  projection_reclaimed: { group: "classes", latest: true, dim: "trend projection" },
+  projection_all_land: { group: "classes", latest: true, dim: "trend projection" },
+};
+
+const evidence = {
+  id: "evidence", title: "Evidence", key: "5",
+  scene(app) {
+    const { data, state } = app;
+    const proof = PROOF[state.finding] || null;
+    if (!proof) return { left: findLayer(data, { group: "true_colour", epoch: "after" }) };
+    if (proof.latest) {
+      const layer = findLayer(data, { group: "classes", year: latestClassYear(data) });
+      return { left: layer, caption: proof.dim ? projectionCaption(data, null) : null };
+    }
+    const { group, season, epoch } = proof;
+    return { left: findLayer(data, season ? { group, season, epoch } : { group }) };
+  },
+  side(app) {
+    const { data, state } = app;
+    const out = heading("Evidence", "What the results support, and how sure we are.");
+    const list = el("ol", { class: "findings" });
+    for (const f of data.findings) {
+      const chosen = f.id === state.finding;
+      const value = f.value === null ? "not measured" : signedIfChange(f);
+      const item = el("li", { class: chosen ? "chosen" : null },
+        el("button", { type: "button", onclick: () => { state.finding = chosen ? null : f.id; app.render(); } },
+          el("span", { class: `status ${f.status.replace(" ", "-")}`, title: f.status }, SYMBOLS[f.status] || "?"),
+          el("span", { class: "finding-title" }, f.title),
+          el("span", { class: "finding-value" }, value)));
+      if (chosen) {
+        const proofLayer = app.map.scene && app.map.scene.left;
+        item.append(el("p", { class: "proof" },
+          proofLayer ? el("span", { class: "on-map" }, `On the map: ${proofLayer.title}. `) : "",
+          range(f.low, f.high, f.unit || "") ? `95% range ${range(f.low, f.high, f.unit || "")}. ` : "",
+          f.caveat || "", f.evidence ? el("span", { class: "file" }, ` (${f.evidence})`) : ""));
+        const key = legend(proofLayer);
+        if (key) item.append(key);
+      }
+      list.append(item);
+    }
+    out.push(list, el("p", { class: "key" }, "● supported  ○ not supported  ◐ unreliable  – not measured"));
+    out.push(scorecardBlock(data));
+    return out;
+  },
+};
+
+function signedIfChange(f) {
+  const isChange = ["ha", "°C"].includes(f.unit) && f.value !== 0;
+  const digits = (f.unit || "").startsWith("R²") ? 2 : 0;
+  return isChange ? signed(f.value, f.unit, f.unit === "ha" ? 0 : 1) : show(f.value, f.unit || "", digits);
+}
+
+function scorecardBlock(data) {
+  const card = data.tables.scorecard;
+  if (!card) return null;
+  return el("div", {}, el("h3", {}, "Mission criteria"),
+    rows(card.map(r => [`${r.id} ${r.criterion}`, r.status, r.measured || r.reason || null])));
+}
+
+export const MODES = [thenNow, heat, whatIf, drop, evidence];

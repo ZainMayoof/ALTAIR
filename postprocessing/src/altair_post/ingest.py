@@ -168,7 +168,7 @@ def parse_line(line, fields, pressure_range):
 def read_serial(path, fields, pressure_range):
     """Raw lines. Times exist only if the recorder added them: none are assumed."""
     rows, skipped = [], 0
-    for line in path.read_text(errors="replace").splitlines():
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         row = parse_line(line, fields, pressure_range)
         if row is None:
             skipped += bool(line.strip())
@@ -230,7 +230,7 @@ def load_run(run_id, config):
     flight_log, inputs = {}, []
     log_path = folder / names["flight_log_file"]
     if log_path.exists():
-        flight_log = yaml.safe_load(log_path.read_text()) or {}
+        flight_log = yaml.safe_load(log_path.read_text(encoding="utf-8")) or {}
         inputs.append(log_path)
 
     def first(candidates):
@@ -255,7 +255,7 @@ def load_run(run_id, config):
     session_path = folder / names["session_file"]
     if session_path.exists():
         # Only counts are read; names and email addresses are never copied.
-        session = json.loads(session_path.read_text()).get("session", {})
+        session = json.loads(session_path.read_text(encoding="utf-8")).get("session", {})
         session_images = session.get("imageCount")
         session_packets = session.get("telemetryCount")
         inputs.append(session_path)

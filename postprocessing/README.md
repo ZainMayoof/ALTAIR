@@ -3,17 +3,19 @@
 This folder (`postprocessing/`) is self-contained. Run every command below from
 here, where `config.yaml` is. The flight firmware is in `../Code/`.
 
-Python pipeline for our CanSat drop data and the satellite land reclamation study.
+Python pipeline for our CanSat drop data and the satellite study of land reclamation at
+Bahrain Bay: what the water became, how much hotter that ground is now, and what other land
+uses would do to its surface temperature.
 
-## Two different dashboards
+## Two different tools
 
-| | Altair Mission Control | This results dashboard |
+| | Altair Mission Control | This results explorer |
 |---|---|---|
-| Where | `Altair_Mission_Control/` on the `mission-control` branch | `postprocessing/dashboard/` on `add-postprocessing` |
+| Where | `Altair_Mission_Control/` on the `mission-control` branch | `postprocessing/explorer/` on `add-postprocessing` |
 | When | during the flight | after the flight |
 | Input | the ground-station USB port, live | files: the Mission Control ZIP, telemetry CSVs, SD log, photos |
-| Job | show and record packets as they arrive, export the session | analyse the saved files and present the mission: descent, drop photos, reclamation, comparison, descent model |
-| Analysis | none | all of it, done by this pipeline, never by the dashboard |
+| Job | show and record packets as they arrive, export the session | show the results on a map: then and now, surface heat, what if, the drop, evidence |
+| Analysis | none | all of it, done by this pipeline, never by the explorer |
 
 This pipeline does not take the radio signal live. Record the flight in Altair Mission Control,
 export the session ZIP, and give that file to this pipeline (see Drop day).
@@ -47,20 +49,29 @@ The first uses the satellite results already on disk and needs no hand labelling
 or control points. The second also redoes the satellite work (the first time it
 downloads from Microsoft Planetary Computer, later it uses the cache).
 
-## Dashboard
+## Explorer
 
 ```bash
-pip install -r dashboard/requirements.txt
-cd dashboard && streamlit run app.py -- --data ../outputs/dashboard
+python -m altair_post explore            # then open http://localhost:8765
 ```
 
-The dashboard does not read the radio or the run folders. It shows what the last
-`export` or `all` wrote to `outputs/dashboard/`, so first run
-`python -m altair_post all --run <run_id>` for the run you want to show, then
-refresh the page. Without `--run`, the run shown is the last folder name in
-alphabetical order.
+A map you work with, not a page you scroll. Nothing to install beyond `requirements.txt`, and it
+works offline: every picture it shows is exported by the pipeline. Five modes (keys 1 to 5):
 
-See `dashboard/README.md`.
+| Mode | What you do |
+|---|---|
+| Then and now | drag the year along the ruler (1986 to 2036) or the swipe line; click a spot for its story |
+| Heat | swap August to October and December, surface °C or heat above open water |
+| What if | paint vegetation, buildings or bare fill on reclaimed land and see the modelled surface change |
+| The drop | scrub the height or temperature chart; photos appear when their time matches |
+| Evidence | each finding, its 95% range and the map that shows it |
+
+It only reads `outputs/dashboard/`, written by the last `export` or `all`. Run
+`python -m altair_post all --run <run_id>` for the run you want to show, then reload the page.
+Without `--run`, the run shown is the last run folder name in alphabetical order.
+Another export folder can be opened with `?data=<folder>/` in the address. Results made from test
+data carry the note "synthetic test data, not results". The files it reads are
+listed in `src/altair_post/contracts.py`.
 
 ## Picking up the CanSat signal (optional, older route)
 
@@ -155,9 +166,12 @@ processes every run.
 
 ## Drop day
 
-1. Record the flight in Altair Mission Control, then export the session ZIP. Either open the
-   dashboard's **Add data** tab and drop the ZIP in, or make `data/raw/runs/<run_id>/` and unzip
-   it there. Keep our own copy of the ZIP. (Hexstar's Mission Control deletes sessions after
+1. Record the flight in Altair Mission Control, then export the session ZIP. Then either:
+   - in the explorer (`python -m altair_post explore`), press **Add drop data** (top right) or drag
+     the files anywhere onto the page: the ZIP, the flight log and the photos. Check what it says
+     about each file, then press **Save and analyse**; or
+   - run `python -m altair_post add-run --run <run_id> <the ZIP> <photos>` (see below); or
+   - make `data/raw/runs/<run_id>/` and unzip it there. Keep our own copy of the ZIP. (Hexstar's Mission Control deletes sessions after
    14 days; ours keeps them in its own database.)
 2. Fill in `flight_log.yaml` (copy `templates/flight_log.example.yaml`).
 3. Run `python -m altair_post all --run <run_id>`.
@@ -207,6 +221,13 @@ like `IMG_ms81234.jpg`). Without one, the image has no height. Nothing is guesse
 | `index-check`, `coast-check` | index and water-mask check, sometimes-water and tide checks |
 | `mosaic` | composite of the descent frames |
 | `classify`, `change` | land classes, epochs, change, shorelines, control areas |
+| `control-scan` | scan the coast for a control area that did not change (pre-registered rules) |
+| `thermal` | Landsat surface temperature by land class and by change (Aug to Oct and December) |
+| `projection` | trend projection of reclaimed land to 2031 and 2036, with a backtest |
+| `thermal-link` | satellite surface temperature at the drop site, beside the CanSat readings |
+| `settle-test` | how long the can's thermometer takes to settle (bench test run) |
+| `add-run` | copy a drop's files into a new run folder and analyse it |
+| `explore` | open the results explorer |
 | `scorecard`, `export`, `all` | success criteria and `outputs/dashboard/` |
 
 Stages that work on a run need `--run <run_id>`.
@@ -239,23 +260,56 @@ not a class and not in the change matrix. If you put a tide table in `data/raw/t
 minutes and water fraction is plotted against tide height. Without one the report says
 `not measured`. Nothing is downloaded.
 
-## Adding a drop's files through the dashboard
+## Adding a drop's files (`add-run`)
 
-Instead of reading the transmitter directly, the dashboard takes the files after the drop. Open
-the **Add data** tab and drop in:
+```bash
+python -m altair_post add-run --run DROP-1 session_export.zip photos/*.jpg flight_log.yaml
+```
 
-- the Mission Control telemetry CSV, or the onboard SD log, or raw serial lines (one is enough;
-  the SD log is preferred when several are given);
-- optionally the Mission Control `session.json`, the flight log (`flight_log.yaml`), an images
-  manifest and the camera images.
+Give it the Mission Control ZIP or telemetry CSV (or the onboard SD log, or raw serial lines;
+one is enough, the SD log is preferred), and optionally `session.json`, `flight_log.yaml`, an
+images manifest and the camera photos. Each file is recognised from its name and first bytes and
+checked before anything is saved; if one has a problem, nothing is saved and the reason is
+printed. Then a new folder `data/raw/runs/<run name>/` is written and the same stages as
+`python -m altair_post all --run <run name>` run. A run name that already exists is refused, so
+an earlier run is never overwritten, and a file name can never write outside its run folder.
+Nothing is sent anywhere.
 
-Each file is checked first and described in plain words (rows, time span, or what is wrong with
-it). **Save and analyse** then writes a new run folder in `data/raw/runs/<run name>/` and runs the
-same stages as `python -m altair_post all --run <run name>`, which rebuilds the results shown on
-the other pages. A run name that already exists is refused, so an earlier run is never overwritten,
-and a file name can never write outside its run folder. The dashboard saves and analyses on the
-computer it runs on; nothing is sent elsewhere. Only the most recent run is shown on the other
-pages. The live recorder (`record`) still works if you want it, but it is not needed.
+## Satellite heat, projection and what if
+
+Run after `change`, in this order (`all` without `--run` does it for you):
+
+```bash
+python -m altair_post control-scan   # once: finds coast that did not change
+python -m altair_post thermal
+python -m altair_post projection
+```
+
+- **Surface heat.** Landsat thermal band, about 10:30 local time, August to October and December.
+  Each class and each change (water to built-up, water to bare, ...) is compared with land that
+  stayed land, so a hotter year does not look like a reclamation effect. Only pixels well inside
+  a class are used, because a thermal pixel is about 100 m wide. This is ground surface
+  temperature, not air temperature.
+- **Control coast.** `control-scan` looks at every 5 x 5 km stretch of coast from the
+  `control_scan` box in `config.yaml` and keeps those that barely changed between the epochs. The
+  rules were fixed before looking. The north and east coasts were all reclaimed, so the chosen
+  control (`control_aoi`) is on the west coast (26.09 N, 50.47 E). Change measured there is method error.
+- **Projection.** A trend model fitted on 2013 onwards and tested by hiding the last years. A
+  projection that misses its backtest by more than 10 points is shown as "not reliable". It knows
+  nothing about plans; it only continues past trends.
+- **What if.** A model that predicts surface temperature from what a pixel looks like (vegetation,
+  water, built-up indices, brightness, distance to water). It is only used if it explains at least
+  half of the differences between places it was not trained on. The explorer's What if mode reads
+  its precomputed changes.
+
+## Ground readings
+
+The CanSat's own readings are used as our own evidence, not as a climate record. Before release
+and after landing the can is still, so the median of each still period is reported for
+temperature (BMP180, air inside the can) and humidity (DHT11), with the sensor's stated accuracy.
+A period with no readings says `not measured`. `thermal-link` puts these beside the Landsat
+surface temperature at the drop site; this needs a known position (georeferenced photo, GPS fix,
+or a confirmed tower position in `config.yaml`).
 
 ## To consider later
 
@@ -368,13 +422,16 @@ Both systems run the same Python commands. Only the environment and the paths di
 | Install | `pip install -r requirements.txt` | `pip install -r requirements.txt` |
 | Run the tests | `pytest` | `pytest` |
 | Drop day quick-look | `python -m altair_post all --run <id>` | `python -m altair_post all --run <id>` |
-| Dashboard | `cd dashboard && streamlit run app.py` | `cd dashboard; streamlit run app.py` |
+| Add a drop's files | `python -m altair_post add-run --run <id> <files>` | same command (`photos\*.jpg` for photos) |
+| Results explorer | `python -m altair_post explore` | same command |
 | Record from the receiver | `python -m altair_post record --run <id>` (port like `/dev/cu.usbserial-...`) | same command (port like `COM3`) |
 | Label photo patches | `python -m altair_post label --run <id> --file <name>` | same command |
 | Labelling window | native macOS window, plain letter keys | Tk window, plain letter keys |
 
 Put the project in a folder that is not synced to iCloud on a Mac, and not inside a OneDrive folder
-on Windows.
+on Windows. The receiver board needs the CH340 USB driver on Windows (and on older macOS). The
+labelling windows use Tk, which comes with the python.org installers; with Homebrew Python on a
+Mac install `python-tk` as well.
 
 ## Things people have to do
 
@@ -383,7 +440,9 @@ on Windows.
 | Reject bad satellite scenes | look through `outputs/figures/satellite/quicklooks/`, add `scene_id,use,note` to `data/labels/scene_review.csv`, rerun `satellite` and `change` |
 | Approve epochs | set `analysis.before_epoch`, `after_epoch` and `epochs_approved: true` in `config.yaml` |
 | Choose a control area | look at `outputs/figures/satellite/control_*.png`, set `control_aoi` |
-| Label validation points | open `outputs/figures/satellite/labelling/`, fill the `label` column of `data/labels/points_*.csv` with `water`, `built-up`, `bare/reclaimed`, `vegetation` or `unsure`, rerun `change` |
+| Label validation points | follow `docs/labelling_guide.md`: look at `outputs/figures/satellite/labelling/`, fill the `label` column of `data/labels/points_*.csv` with `water`, `built-up`, `bare/reclaimed`, `vegetation` or `unsure`, rerun `change`. Until then map accuracy is `not measured` |
+| Confirm the tower | set `tower` and `thermal_link.tower_confirmed: true` in `config.yaml` |
+| Thermometer settle test | record a bench run, then `python -m altair_post settle-test --run <id>` |
 | Calibrate the lens | `python -m altair_post lens --images <folder of checkerboard photos>` |
 | Set the blur threshold | `python -m altair_post blur-threshold --sharp <folder> --blurred <folder>` |
 | Georeference a photo | `python -m altair_post gcp --run <id> --file <name>` |
@@ -397,15 +456,19 @@ on Windows.
 | `data/processed/<run_id>/` | `telemetry_clean.csv`, `image_index.csv` |
 | `outputs/tables/`, `outputs/figures/` | results per run, and `satellite/` |
 | `outputs/maps/` | class maps, shorelines, georeferenced photos |
-| `outputs/dashboard/` | everything a dashboard reads (format in `src/altair_post/contracts.py`) |
+| `outputs/dashboard/` | everything the explorer reads (format in `src/altair_post/contracts.py`) |
 
-Each output has a `.meta.json` file (the dashboard folder has `manifest.json`)
+Each output has a `.meta.json` file (the explorer's folder has `manifest.json`)
 listing inputs, parameters and code version.
 
 ## What the results can and cannot say
 
 - No thermal camera will be flown, so success criterion S3 is always `not measured`.
-  Landsat surface temperature in the satellite study is unrelated to the camera.
+  Heat comes from Landsat surface temperature instead. It is ground surface at about 10:30, not
+  the air people feel, and a pixel is about 100 m wide.
+- The What if numbers are model estimates with a typical error of about ±1.6 °C per pixel; they
+  compare options, they do not promise a temperature.
+- Projections continue past trends only.
 - Satellites answer what changed. The CanSat shows present-day detail only.
 - Without hand labels, classification accuracy is not measured. Agreement with
   ESA WorldCover is not accuracy.

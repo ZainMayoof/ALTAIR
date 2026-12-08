@@ -1,10 +1,11 @@
 """Run the stages for one run folder, in order."""
 
-from . import environment, flight, georef, images, ingest, link, mosaic, qc, scales, surfaces
+from . import (environment, flight, georef, images, ingest, link, mosaic, qc, scales, surfaces,
+               thermal_link)
 from .twin import descent, landing
 
 ORDER = ["ingest", "qc", "flight", "environment", "link", "images", "surfaces",
-         "scales", "mosaic", "twin-descent", "twin-landing"]
+         "scales", "thermal-link", "mosaic", "twin-descent", "twin-landing"]
 
 
 def radio_log(info, config):
@@ -47,6 +48,10 @@ def run_pipeline(run_id, config, until=ORDER[-1]):
     if "scales" in wanted:
         results["scales"], files = scales.run_scales(results["images"], results["surfaces"],
                                                      info, config)
+        written += files
+    if "thermal-link" in wanted:
+        results["thermal_link"], files = thermal_link.run_thermal_link(
+            table, info, results["flight"], results.get("scales"), config)
         written += files
     if "mosaic" in wanted:
         results["mosaic"], files = mosaic.run_mosaic(results["images"], results["surfaces"], info, config)

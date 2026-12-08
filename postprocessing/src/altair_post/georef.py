@@ -43,7 +43,7 @@ def lens_calibration(folder, config):
               "hfov_deg": float(2 * np.degrees(np.arctan(size[0] / (2 * matrix[0, 0]))))}
     path = config["paths"]["labels"] / settings["lens_file"]
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(result, indent=2))
+    path.write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result, path
 
 
@@ -51,7 +51,7 @@ def load_lens(config, shape):
     path = config["paths"]["labels"] / config["georef"]["lens_file"]
     if not path.exists():
         return None
-    lens = json.loads(path.read_text())
+    lens = json.loads(path.read_text(encoding="utf-8"))
     return lens if lens["image_size"] == [shape[1], shape[0]] else None
 
 

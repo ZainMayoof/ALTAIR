@@ -1,4 +1,4 @@
-"""Files dropped into the dashboard become a new run folder, never an overwritten one."""
+"""Files added with add-run become a new run folder, never an overwritten one."""
 
 import json
 from pathlib import Path
@@ -176,3 +176,25 @@ def test_guess_kind_from_name_and_content():
     assert intake.guess_kind("telemetry.csv", b"received_at,x", config) == "telemetry"
     assert intake.guess_kind("flight_log.yaml", b"", config) == "flight_log"
     assert intake.guess_kind("notes.docx", b"", config) is None
+
+
+def test_add_run_command_saves_files_then_analyses(config, tmp_path, monkeypatch):
+    """The command-line route into a run folder: python -m altair_post add-run (SYNTHETIC files)."""
+    from altair_post import cli
+    (tmp_path / "telemetry.csv").write_text(TELEMETRY)
+    (tmp_path / "IMG_1.jpg").write_bytes(png())
+    (tmp_path / "notes.docx").write_bytes(b"not used")
+    analysed = []
+    monkeypatch.setattr(intake, "process_run", lambda run_id, cfg: (analysed.append(run_id), (True, "done"))[1])
+    cli.add_run("CLI-1", [tmp_path / "telemetry.csv", tmp_path / "IMG_1.jpg", tmp_path / "notes.docx"], config)
+    folder = config["paths"]["runs"] / "CLI-1"
+    assert (folder / "telemetry.csv").exists() and (folder / "images" / "IMG_1.jpg").exists()
+    assert analysed == ["CLI-1"]
+
+
+def test_add_run_command_refuses_a_run_without_telemetry(config, tmp_path):
+    from altair_post import cli
+    (tmp_path / "IMG_1.jpg").write_bytes(png())
+    with pytest.raises(SystemExit, match="needs telemetry"):
+        cli.add_run("CLI-2", [tmp_path / "IMG_1.jpg"], config)
+    assert not (config["paths"]["runs"] / "CLI-2").exists()

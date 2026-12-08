@@ -15,6 +15,7 @@ import pandas as pd
 from rasterio.warp import transform_bounds
 
 from . import contracts as C
+from .explorer_data import write_explorer
 from .outputs import clean
 from .provenance import file_record, git_commit
 from .satellite.classify import CLASS_KEYS
@@ -39,7 +40,7 @@ class Builder:
         frame.to_csv(self.path(name), index=False)
 
     def json(self, name, data):
-        self.path(name).write_text(json.dumps(clean(data), indent=1) + "\n")
+        self.path(name).write_text(json.dumps(clean(data), indent=1) + "\n", encoding="utf-8")
 
 
 def latlon_bounds(bounds, crs):
@@ -120,7 +121,7 @@ def satellite(out, config, inputs):
     summary_path = tables / "change_summary.json"
     if not summary_path.exists():
         return None
-    summary = json.loads(summary_path.read_text())
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
     inputs.append(summary_path)
     satellite_maps(out, config, summary)
     current_picture(out, config)
@@ -333,7 +334,7 @@ def cross_scale(out, config, results):
 
 def validate(folder):
     """Raise ValueError if the exported folder breaks the contract or holds an email."""
-    manifest = json.loads((folder / "manifest.json").read_text())
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     if manifest["data_kind"] not in C.DATA_KINDS:
         raise ValueError("manifest.json: bad data_kind")
     present = sorted(str(p.relative_to(folder)) for p in folder.rglob("*")
@@ -344,14 +345,14 @@ def validate(folder):
         if (folder / name).exists() and list(pd.read_csv(folder / name, nrows=0).columns) != columns:
             raise ValueError(f"{name}: wrong columns")
     for name, keys in C.JSON_KEYS.items():
-        if (folder / name).exists() and not set(keys) <= set(json.loads((folder / name).read_text())):
+        if (folder / name).exists() and not set(keys) <= set(json.loads((folder / name).read_text(encoding="utf-8"))):
             raise ValueError(f"{name}: missing keys")
     if (folder / "scorecard.csv").exists():
         if not set(pd.read_csv(folder / "scorecard.csv")["status"]) <= set(C.STATUSES):
             raise ValueError("scorecard.csv: bad status")
     sizes = {}
     if (folder / "maps/index.json").exists():
-        for entry in json.loads((folder / "maps/index.json").read_text()):
+        for entry in json.loads((folder / "maps/index.json").read_text(encoding="utf-8")):
             image = cv2.imread(str(folder / entry["file"]), cv2.IMREAD_UNCHANGED)
             if entry["kind"] == "classes" and (image.ndim != 2
                                                or image.max() > len(C.SATELLITE_CLASSES)):
@@ -360,9 +361,41 @@ def validate(folder):
             sizes.setdefault(entry["aoi"], set()).add((image.shape[:2], str(entry["bounds_latlon"])))
     if any(len(v) > 1 for v in sizes.values()):
         raise ValueError("before and after maps differ in size or extent")
+    validate_explorer(folder)
     for path in folder.rglob("*"):
-        if path.suffix in (".csv", ".json", ".geojson") and EMAIL.search(path.read_text()):
+        if path.relative_to(folder).as_posix() in C.BASE64_FILES:
+            continue  # long base64 arrays: the email pattern would take minutes and finds none
+        if path.suffix in (".csv", ".json", ".geojson") and EMAIL.search(path.read_text(encoding="utf-8")):
             raise ValueError(f"{path.name}: contains an email address")
+
+
+def validate_explorer(folder):
+    """Checks of the map explorer files (src/altair_post/contracts.py)."""
+    for name, columns in C.EXPLORER_CSV_REQUIRED.items():
+        if (folder / name).exists():
+            missing = set(columns) - set(pd.read_csv(folder / name, nrows=0).columns)
+            if missing:
+                raise ValueError(f"{name}: missing columns {sorted(missing)}")
+    layers = folder / "explorer" / "layers.json"
+    if layers.exists():
+        for entry in json.loads(layers.read_text(encoding="utf-8")):
+            if set(C.LAYER_KEYS) - set(entry):
+                raise ValueError(f"layers.json: {entry.get('id')} misses keys")
+            if entry["mode"] not in C.LAYER_MODES or entry["group"] not in C.LAYER_GROUPS:
+                raise ValueError(f"layers.json: {entry['id']} has a bad mode or group")
+            if not (folder / entry["png"]).exists():
+                raise ValueError(f"layers.json: {entry['png']} is missing")
+    findings = folder / "explorer" / "findings.json"
+    if findings.exists():
+        rows = json.loads(findings.read_text(encoding="utf-8"))
+        ids = {row["id"] for row in rows}
+        if set(C.FINDING_IDS) - ids:
+            raise ValueError(f"findings.json: missing {sorted(set(C.FINDING_IDS) - ids)}")
+        for row in rows:
+            if set(C.FINDING_KEYS) - set(row) or row["status"] not in C.FINDING_STATUSES:
+                raise ValueError(f"findings.json: {row.get('id')} is malformed")
+            if row["status"] == "not measured" and row["value"] is not None:
+                raise ValueError(f"findings.json: {row['id']} is not measured but has a value")
 
 
 def twin_files(out, twin):
@@ -401,6 +434,7 @@ def run_export(results, scorecard, config, twin=None):
         mosaic_files(out, results)
         cross_scale(out, config, results)
         comparison_files(out, config, run_id)
+    write_explorer(out, config, inputs, run_id)
     out.json("manifest.json", {
         "schema_version": C.SCHEMA_VERSION,
         "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

@@ -46,5 +46,5 @@ def write_meta(output, inputs, parameters, config):
         "inputs": [file_record(p, root) for p in [*inputs, config["_file"]]],
         "parameters": parameters,
     }
-    Path(f"{output}.meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    Path(f"{output}.meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     return meta

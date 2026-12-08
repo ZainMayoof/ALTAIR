@@ -1,5 +1,6 @@
 """Temperature, humidity and pressure, ground baselines and NASA POWER context."""
 
+import math
 import re
 
 import matplotlib
@@ -26,7 +27,7 @@ def load_power(folder, longitude):
     frames, notes = [], []
     elevation = None
     for path in files:
-        lines = path.read_text(errors="replace").splitlines()
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         end = next((i for i, line in enumerate(lines) if "-END HEADER-" in line), None)
         if end is None:
             notes.append(f"{path.name}: not a POWER export (no header end), skipped")
@@ -105,12 +106,293 @@ def baselines(table, flight, config):
     return pd.DataFrame(rows)
 
 
-def figure(table, info, flight):
+# ---------------------------------------------------------------- ground windows (T and RH)
+#
+# Temperature and humidity are trusted only from a "steady window": a stretch of
+# window_s seconds, after a settle time, in which the readings had stopped changing.
+# Pressure does not use this: it keeps the 3 s settle in flight.py.
+
+SENSORS = {"temp_c": "BMP180", "rh_pct": "DHT11"}
+GROUND_QUANTITIES = ["temp_c", "rh_pct"]
+
+
+def slope_per_min(t, values):
+    """Least-squares slope of values against time, per minute."""
+    return float(np.polyfit(t, values, 1)[0] * 60.0)
+
+
+def window_starts(first, last, settings, backwards):
+    """Start times of the candidate windows inside [first, last]."""
+    length, step = settings["window_s"], settings["step_s"]
+    if last - first < length:
+        return []
+    count = int(np.floor((last - first - length) / step)) + 1
+    starts = [first + i * step for i in range(count)]
+    if backwards:  # latest window first, ending at `last`
+        starts = [last - length - i * step for i in range(count)]
+    return starts
+
+
+def find_window(t, values, first, last, quantity, settings, backwards=False):
+    """First steady window of one quantity inside [first, last].
+
+    Returns a dict with status: accepted, not steady, too few readings or not measured.
+    """
+    inside = (t >= first) & (t <= last) & np.isfinite(values)
+    base = {"status": "not measured", "reason": "no readings in this period",
+            "window_start_s": np.nan, "window_end_s": np.nan, "median": np.nan, "std": np.nan,
+            "slope_per_min": np.nan, "readings": int(inside.sum())}
+    if not inside.any():
+        return base
+    limit = settings["steady_limit_per_min"][quantity]
+    most, smallest = 0, None
+    for start in window_starts(first, last, settings, backwards):
+        pick = (t >= start) & (t <= start + settings["window_s"]) & np.isfinite(values)
+        count = int(pick.sum())
+        most = max(most, count)
+        if count < settings["min_readings"]:
+            continue
+        slope = slope_per_min(t[pick], values[pick])
+        if smallest is None or abs(slope) < abs(smallest):
+            smallest = slope
+        if abs(slope) < limit:
+            return {"status": "accepted", "reason": "",
+                    "window_start_s": float(start),
+                    "window_end_s": float(start + settings["window_s"]),
+                    "median": float(np.median(values[pick])),
+                    "std": float(np.std(values[pick], ddof=1)),
+                    "slope_per_min": slope, "readings": count}
+    if smallest is None:
+        return {**base, "status": "too few readings",
+                "reason": f"at most {most} readings in a {settings['window_s']:g} s window; "
+                          f"need {settings['min_readings']}"}
+    return {**base, "status": "not steady", "slope_per_min": smallest,
+            "reason": f"smallest slope {abs(smallest):.2f} per min is not below the limit "
+                      f"{limit:g} per min"}
+
+
+def heating_check(t, temperature, first, last, settings):
+    """Straight line over the whole search period after landing.
+
+    Returns (flagged, slope per minute, total rise in degC); None values if too few readings.
+    """
+    pick = (t >= first) & (t <= last) & np.isfinite(temperature)
+    if pick.sum() < 2 or np.ptp(t[pick]) == 0:
+        return False, None, None
+    slope = slope_per_min(t[pick], temperature[pick])
+    rise = slope * np.ptp(t[pick]) / 60.0
+    return slope > settings["heating_limit_c_per_min"], slope, rise
+
+
+HEATING_REASON = ("temperature rising steadily after landing, likely the enclosure warming "
+                  "in the sun")
+
+
+def ground_periods(table, flight, settings):
+    """The periods searched for steady windows: (name, first s, last s, backwards, settle)."""
+    t = table["t_rel_s"]
+    if flight.get("detected"):
+        top = flight.get("carry_up_t_s") or flight["release_t_s"]
+        landing = flight["landing_t_s"]
+        return [("before release", max(top - settings["search_s"], float(t.min())), top, True, 0.0),
+                ("after landing", landing + settings["settle_s"],
+                 landing + settings["search_s"], False, settings["settle_s"])]
+    if t.notna().any():
+        start, end = float(t.min()), float(t.max())
+        return [("first period", start, min(start + settings["search_s"], end), False, 0.0),
+                ("last period", max(end - settings["search_s"], start), end, True, 0.0)]
+    return []
+
+
+def ground_windows(table, flight, config):
+    """One row per period and quantity (temperature and humidity only)."""
+    settings = config["environment"]["ground_window"]
+    t = table["t_rel_s"].to_numpy(dtype=float)
+    rows = []
+    for name, first, last, backwards, settle in ground_periods(table, flight, settings):
+        for quantity in GROUND_QUANTITIES:
+            values = table[quantity].to_numpy(dtype=float)
+            found = find_window(t, values, first, last, quantity, settings, backwards)
+            flags, rise = "", np.nan
+            if quantity == "temp_c" and name == "after landing":
+                hot, _, total = heating_check(t, values, first, last, settings)
+                rise = np.nan if total is None else total
+                if hot:
+                    flags = "heating"
+                    if found["status"] == "accepted":
+                        found["reason"] = f"warning: {HEATING_REASON}"
+                    elif found["status"] == "not steady":
+                        found["reason"] = f"{HEATING_REASON}; {found['reason']}"
+            rows.append({"period": name, "quantity": quantity, "sensor": SENSORS[quantity],
+                         "status": found["status"], "reason": found["reason"], "flags": flags,
+                         "window_start_s": found["window_start_s"],
+                         "window_end_s": found["window_end_s"], "median": found["median"],
+                         "std": found["std"], "slope_per_min": found["slope_per_min"],
+                         "readings": found["readings"], "settle_s": settle,
+                         "search_rise_c": rise})
+    return pd.DataFrame(rows, columns=WINDOW_COLUMNS)
+
+
+WINDOW_COLUMNS = ["period", "quantity", "sensor", "status", "reason", "flags", "window_start_s",
+                  "window_end_s", "median", "std", "slope_per_min", "readings", "settle_s",
+                  "search_rise_c"]
+COMPARISON_COLUMNS = ["comparison", "quantity", "cansat_value", "other_value", "difference",
+                      "tolerance", "verdict", "reason"]
+REFERENCE_KEYS = {"temp_c": ("reference_temperature_c", "reference_accuracy_temp_c",
+                             "bmp180_temp_c"),
+                  "rh_pct": ("reference_rh_pct", "reference_accuracy_rh_pct", "dht11_rh_pct")}
+LOCATIONS = {"launch": "before release", "landing": "after landing"}
+
+
+def window_utc(table, seconds):
+    """UTC time of a t_rel_s value, or None if the run has no clock."""
+    if not table["time_utc"].notna().any() or not np.isfinite(seconds):
+        return None
+    origin = (table["time_utc"] - pd.to_timedelta(table["t_rel_s"], "s")).min()
+    return origin + pd.to_timedelta(seconds, "s")
+
+
+def combined(*accuracies):
+    """Square root of the sum of squares; None if any accuracy is not set."""
+    if any(a is None for a in accuracies):
+        return None
+    return float(np.sqrt(sum(float(a) ** 2 for a in accuracies)))
+
+
+def reference_comparison(windows, table, log, config, quantity):
+    value_key, accuracy_key, sensor_key = REFERENCE_KEYS[quantity]
+    row = {"comparison": "CanSat minus reference instrument", "quantity": quantity,
+           "cansat_value": np.nan, "other_value": np.nan, "difference": np.nan,
+           "tolerance": np.nan, "verdict": "not measured", "reason": ""}
+    reference = log.get(value_key)
+    if reference is None:
+        return {**row, "reason": f"no {value_key} in flight_log.yaml"}
+    row["other_value"] = float(reference)
+    location = log.get("reference_location")
+    if location not in LOCATIONS:
+        return {**row, "reason": "reference_location must be launch or landing"}
+    period = LOCATIONS[location]
+    match = windows[(windows["period"] == period) & (windows["quantity"] == quantity)]
+    if match.empty:
+        return {**row, "reason": f"no '{period}' window: no flight detected"}
+    window = match.iloc[0]
+    if window["status"] != "accepted":
+        return {**row, "reason": f"'{period}' window {window['status']}"}
+    when = log.get("reference_time_utc")
+    if when is None:
+        return {**row, "reason": "no reference_time_utc in flight_log.yaml"}
+    start = window_utc(table, window["window_start_s"])
+    end = window_utc(table, window["window_end_s"])
+    if start is None:
+        return {**row, "reason": "the run has no UTC clock to match the reference time"}
+    when = pd.to_datetime(when, utc=True)
+    gap = max((start - when).total_seconds(), (when - end).total_seconds(), 0.0)
+    limit = config["environment"]["reference"]["max_time_gap_s"]
+    if gap > limit:
+        return {**row, "reason": f"reference read {gap:.0f} s from the window (limit {limit:g} s)"}
+    difference = float(window["median"]) - float(reference)
+    tolerance = combined(config["environment"]["accuracy"][sensor_key], log.get(accuracy_key))
+    row.update({"cansat_value": float(window["median"]), "difference": difference})
+    if tolerance is None:
+        return {**row, "verdict": "no verdict: accuracy not set",
+                "reason": f"set environment.accuracy.{sensor_key} and {accuracy_key}"}
+    inside = abs(difference) <= tolerance
+    return {**row, "tolerance": tolerance,
+            "verdict": "consistent within stated accuracy" if inside
+            else "differs by more than the stated accuracy",
+            "reason": f"{SENSORS[quantity]} against the reference at {location}"}
+
+
+SITE_NOTE = ("the two windows are at different places and times, so a difference is not a "
+             "measured effect of the surface")
+
+
+def period_comparison(windows, config, quantity):
+    names = sorted(set(windows["period"]))
+    first, second = (("before release", "after landing") if "after landing" in names
+                     else ("first period", "last period"))
+    label = f"{second} minus {first}"
+    row = {"comparison": label, "quantity": quantity, "cansat_value": np.nan,
+           "other_value": np.nan, "difference": np.nan, "tolerance": np.nan,
+           "verdict": "not measured", "reason": ""}
+    pick = {name: windows[(windows["period"] == name) & (windows["quantity"] == quantity)]
+            for name in (first, second)}
+    if any(p.empty for p in pick.values()):
+        return {**row, "reason": "no periods to compare"}
+    a, b = pick[first].iloc[0], pick[second].iloc[0]
+    if a["status"] != "accepted" or b["status"] != "accepted":
+        return {**row, "reason": f"{first}: {a['status']}; {second}: {b['status']}"}
+    difference = float(b["median"]) - float(a["median"])
+    tolerance = config["environment"]["accuracy"][REFERENCE_KEYS[quantity][2]]
+    row.update({"cansat_value": float(b["median"]), "other_value": float(a["median"]),
+                "difference": difference})
+    if tolerance is None:
+        return {**row, "verdict": "no verdict: accuracy not set",
+                "reason": f"set environment.accuracy.{REFERENCE_KEYS[quantity][2]}; {SITE_NOTE}"}
+    return {**row, "tolerance": float(tolerance),
+            "verdict": "no difference detectable with this sensor"
+            if abs(difference) <= tolerance else "differs by more than sensor accuracy",
+            "reason": SITE_NOTE}
+
+
+def ground_comparisons(windows, table, log, config):
+    rows = [reference_comparison(windows, table, log, config, q) for q in GROUND_QUANTITIES]
+    rows += [period_comparison(windows, config, q) for q in GROUND_QUANTITIES]
+    return pd.DataFrame(rows, columns=COMPARISON_COLUMNS)
+
+
+def window_text(windows):
+    """Plain-language lines for environment.md."""
+    lines = []
+    for row in windows.itertuples():
+        name = f"{row.period}, {row.quantity} ({row.sensor})"
+        if row.status == "accepted":
+            unit = "°C" if row.quantity == "temp_c" else "%RH"
+            lines.append(f"- {name}: accepted, {row.median:.2f} {unit} (std {row.std:.2f}, "
+                         f"{row.readings} readings, slope {row.slope_per_min:+.2f} per min, "
+                         f"{row.window_start_s:.0f} to {row.window_end_s:.0f} s)"
+                         + (f". {row.reason}" if row.reason else ""))
+        else:
+            lines.append(f"- {name}: {row.status} ({row.reason})")
+        if np.isfinite(row.search_rise_c):
+            lines.append(f"  - rise over the whole search period: {row.search_rise_c:+.2f} °C"
+                         + (" (heating flag)" if row.flags == "heating" else ""))
+    return lines
+
+
+def mark_windows(ax, windows, quantity, flight, settings):
+    """Hatch the settle time, shade accepted windows, mark the end of the search."""
+    rows = windows[windows["quantity"] == quantity]
+    if flight.get("detected"):
+        landing = flight["landing_t_s"]
+        ax.axvspan(landing, landing + settings["settle_s"], facecolor="none", hatch="///",
+                   edgecolor="#8c8c8c", linewidth=0, label="settle time (not trusted)")
+        ax.axvline(landing + settings["search_s"], color="#52514e", linestyle=":",
+                   linewidth=1, label="end of search")
+    messages = []
+    for row in rows.itertuples():
+        if row.status == "accepted":
+            ax.axvspan(row.window_start_s, row.window_end_s, color="#009e73", alpha=0.25,
+                       label="steady window used")
+        else:
+            messages.append(f"{row.period}: {row.status}")
+    if messages:
+        ax.text(0.01, 0.95, "; ".join(messages), transform=ax.transAxes, fontsize=7,
+                va="top", bbox={"facecolor": "white", "alpha": 0.8, "linewidth": 0})
+    handles, labels = ax.get_legend_handles_labels()
+    unique = dict(zip(labels, handles))
+    if unique:
+        ax.legend(unique.values(), unique.keys(), fontsize=7, loc="lower right")
+
+
+def figure(table, info, flight, windows=None, settings=None):
     fig, axes = plt.subplots(3, 2, figsize=(11, 8), gridspec_kw={"width_ratios": [2.4, 1]})
     for (column, label, colour), (left, right) in zip(QUANTITIES, axes):
         for ax in (left, right):
             ax.grid(color="#e1e0d9")
             ax.ticklabel_format(useOffset=False)
+        if column in SENSORS:
+            label = f"{label}, {SENSORS[column]}"
         if table[column].isna().all():
             for ax in (left, right):
                 ax.text(0.5, 0.5, "not measured", transform=ax.transAxes, ha="center")
@@ -118,6 +400,8 @@ def figure(table, info, flight):
             continue
         left.plot(table["t_rel_s"], table[column], color=colour, linewidth=0.9)
         left.set_ylabel(label)
+        if windows is not None and column in SENSORS:
+            mark_windows(left, windows, column, flight, settings)
         if table["height_m"].notna().any():
             falling = table["phase"].isin(["release", "descent", "landed"]) & (
                 table["t_rel_s"] <= flight["landing_t_s"])
@@ -138,24 +422,47 @@ def run_environment(table, info, flight, config):
     power, notes, files = load_power(config["paths"]["power"], config["aoi"]["lon"])
     context = power_context(table, power, config)
     table_baselines = baselines(table, flight, config)
+    pressure = table_baselines[table_baselines["quantity"].str.startswith("pressure")]
+    settings = config["environment"]["ground_window"]
+    log = info["flight_log"]
+    windows = ground_windows(table, flight, config)
+    comparisons = ground_comparisons(windows, table, log, config)
     recorder = Recorder(config, [*info["inputs"], *files],
                         {"environment": config["environment"], "flight": config["flight"]})
     run = info["run_id"]
-    recorder.figure(figure(table, info, flight), "figures", run, "environment.png")
-    lines = [f"# Environment: run {info['run_id']}", "", f"- Code version: {recorder.version}", "",
-             "## Baselines", "", markdown_table(table_baselines, 2), "",
-             "## Reference instruments", ""]
-    log = info["flight_log"]
-    for key, column, unit in [("reference_temperature_c", "temp_c", "°C"),
-                              ("reference_pressure_hpa", "pressure_hpa", "hPa")]:
-        if log.get(key) is None or table[column].isna().all():
-            lines.append(f"- {key}: not measured")
-        else:
-            first = table_baselines.iloc[:3]
-            value = first.loc[first["quantity"].str.contains(
-                "temperature" if column == "temp_c" else "pressure"), "median"].item()
-            lines.append(f"- {key}: reference {log[key]} {unit}, CanSat ground {value:.2f} "
-                         f"{unit}, difference {value - float(log[key]):+.2f} {unit}")
+    recorder.table(windows, "tables", run, "environment_windows.csv")
+    recorder.table(comparisons, "tables", run, "environment_comparison.csv")
+    recorder.figure(figure(table, info, flight, windows, settings),
+                    "figures", run, "environment.png")
+    lines = [f"# Environment: run {info['run_id']}", "", f"- Code version: {recorder.version}",
+             "", "## Sensors", "",
+             "- Temperature: BMP180 (packet field 1). Humidity: DHT11 (field 12). Pressure: "
+             "BMP180 (field 2). The DHT11's own temperature is not transmitted.",
+             "- All of them sit inside the can: they measure the air in the enclosure, not the "
+             "ground surface.", "",
+             "## Ground temperature and humidity", "",
+             f"Trusted only after a settle time of {settings['settle_s']:g} s after landing "
+             f"(provisional until the bench test), from the first {settings['window_s']:g} s "
+             f"window whose slope is below the steady limit "
+             f"({settings['steady_limit_per_min']['temp_c']:g} °C/min, "
+             f"{settings['steady_limit_per_min']['rh_pct']:g} %RH/min), searching up to "
+             f"{settings['search_s']:g} s. Before release the latest steady window before "
+             "carry-up is used. Without a detected flight, the first and last periods of the "
+             "run are tested the same way.", ""]
+    lines += window_text(windows)
+    if table["rh_pct"].isna().all():
+        lines += ["", "Humidity is empty in every row: the DHT11 did not report. That is wiring "
+                  "or firmware, outside this pipeline."]
+    lines += ["", "## Comparisons", "", markdown_table(comparisons, 2), "",
+              "## Pressure (3 s settle after landing, as used for height)", "",
+              markdown_table(pressure, 2), "", "## Reference pressure", ""]
+    key = "reference_pressure_hpa"
+    if log.get(key) is None or table["pressure_hpa"].isna().all():
+        lines.append(f"- {key}: not measured")
+    else:
+        value = pressure["median"].iloc[0]
+        lines.append(f"- {key}: reference {log[key]} hPa, CanSat ground {value:.2f} hPa, "
+                     f"difference {value - float(log[key]):+.2f} hPa")
     lines += ["", "## NASA POWER (context only; grid cell is tens of km wide)", ""]
     lines += [f"- {n}" for n in notes]
     if context is None:
@@ -165,4 +472,62 @@ def run_environment(table, info, flight, config):
     lines += ["", "The DHT11 is slow and inaccurate and the expected temperature change over a "
               "tower drop is under 1 °C.", ""]
     recorder.text("\n".join(lines), "tables", run, "environment.md")
-    return {"baselines": table_baselines, "power": context}, recorder.written
+    return {"baselines": table_baselines, "windows": windows, "comparisons": comparisons,
+            "power": context}, recorder.written
+
+
+# ---------------------------------------------------------------- bench test of the settle time
+
+def response(t, final, start, tau):
+    return final + (start - final) * np.exp(-t / tau)
+
+
+def fit_step(t, values):
+    """Fit the response after a step. Returns (tau, tau uncertainty) or None."""
+    from scipy.optimize import curve_fit
+
+    guess = (values[-1], values[0], max(np.ptp(t) / 5.0, 1.0))
+    try:
+        found, covariance = curve_fit(response, t, values, p0=guess,
+                                      bounds=([-np.inf, -np.inf, 0.1], [np.inf, np.inf, np.inf]))
+    except (RuntimeError, ValueError):
+        return None
+    error = float(np.sqrt(covariance[2, 2])) if np.isfinite(covariance[2, 2]) else None
+    return float(found[2]), error
+
+
+def settle_test(run_id, config):
+    """Response time of T and RH from a carried-outside run. Prints; never edits config."""
+    from .ingest import load_run
+
+    table, info = load_run(run_id, config)
+    settings = config["environment"]["settle_test"]
+    step = info["flight_log"].get("step_time_utc")
+    if step is None:
+        return "no step: put step_time_utc (when the CanSat was carried outside) in flight_log.yaml"
+    if not table["time_utc"].notna().any():
+        return "no step: the run has no UTC clock to match step_time_utc"
+    since = (table["time_utc"] - pd.to_datetime(step, utc=True)).dt.total_seconds()
+    lines = [f"settle test, run {run_id}, step at {step}"]
+    suggestions = []
+    for quantity in GROUND_QUANTITIES:
+        pick = (since >= 0) & (since <= settings["fit_max_s"]) & table[quantity].notna()
+        name = f"{quantity} ({SENSORS[quantity]})"
+        if pick.sum() < settings["min_readings"]:
+            lines.append(f"- {name}: no fit, {int(pick.sum())} readings after the step "
+                         f"(need {settings['min_readings']})")
+            continue
+        found = fit_step(since[pick].to_numpy(float), table.loc[pick, quantity].to_numpy(float))
+        if found is None:
+            lines.append(f"- {name}: the fit failed")
+            continue
+        tau, error = found
+        settle = 5 * math.ceil(4 * tau / 5)
+        suggestions.append(settle)
+        lines.append(f"- {name}: tau {tau:.1f} s"
+                     + (f" +- {error:.1f} s" if error is not None else "")
+                     + f" from {int(pick.sum())} readings; settle_s = 4 x tau = {settle} s")
+    if suggestions:
+        lines.append(f"suggestion: environment.ground_window.settle_s: {max(suggestions)} "
+                     "(the slower sensor). config.yaml was not changed.")
+    return "\n".join(lines)

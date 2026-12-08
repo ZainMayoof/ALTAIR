@@ -7,22 +7,25 @@ from pathlib import Path
 from .config import load_config
 
 RUN_STAGES = ["ingest", "qc", "flight", "environment", "link", "images", "surfaces",
-              "scales", "mosaic", "twin-descent", "twin-landing"]
-SATELLITE_STAGES = ["satellite", "classify", "change", "index-check", "coast-check"]
+              "scales", "thermal-link", "mosaic", "twin-descent", "twin-landing"]
+SATELLITE_STAGES = ["satellite", "classify", "change", "index-check", "coast-check",
+                    "thermal", "projection", "control-scan"]
 FINISH_STAGES = ["scorecard", "export", "all"]
-TOOLS = ["record", "label", "gcp", "lens", "blur-threshold"]
+TOOLS = ["record", "label", "gcp", "lens", "blur-threshold", "settle-test", "explore", "add-run"]
 
 
 def parser():
     p = argparse.ArgumentParser(prog="altair_post")
     p.add_argument("stage", choices=[*RUN_STAGES, *SATELLITE_STAGES, *FINISH_STAGES, *TOOLS])
     p.add_argument("--run", help="folder name under data/raw/runs")
-    p.add_argument("--port", help="record: serial port of the receiver")
+    p.add_argument("--port", help="record: serial port of the receiver; explore: web port (default 8765)")
     p.add_argument("--baud", type=int, help="record: serial speed")
     p.add_argument("--file", help="image file name (label, gcp)")
     p.add_argument("--images", type=Path, help="folder of checkerboard photos (lens)")
     p.add_argument("--sharp", type=Path, help="folder of sharp test photos")
     p.add_argument("--blurred", type=Path, help="folder of blurred test photos")
+    p.add_argument("files", nargs="*", type=Path,
+                   help="add-run: the drop's files (Mission Control ZIP, CSV, SD log, flight log, photos)")
     p.add_argument("--config", default="config.yaml")
     p.add_argument("--prefill", action="store_true",
                    help="label: suggest classes from the satellite map (a person still confirms each)")
@@ -41,6 +44,36 @@ def show(files):
             print(f"  wrote {path}")
 
 
+def add_run(run_id, paths, config):
+    """Copy a drop's files into a new run folder (never overwriting one), then analyse it.
+
+    Each file is recognised and checked first; nothing is saved if any file has a problem.
+    """
+    from . import intake
+    uploads = []
+    for path in paths:
+        if path.is_dir():
+            raise SystemExit(f"{path} is a folder: give the files inside it, for example {path}/*.jpg")
+        data = path.read_bytes()
+        kind = intake.guess_kind(path.name, data, config)
+        if kind is None:
+            print(f"  skipped {path.name}: not a file type a run uses")
+            continue
+        print(f"  {path.name}: {intake.KINDS[kind]}")
+        uploads.append((kind, path.name, data))
+    if not any(kind in ("mission_zip", "telemetry", "sd_log", "serial") for kind, _, _ in uploads):
+        raise SystemExit("a run needs telemetry: the Mission Control ZIP or CSV, the SD log or the serial lines")
+    try:
+        folder = intake.save_run(run_id, uploads, config)
+    except ValueError as error:
+        raise SystemExit(f"nothing saved: {error}")
+    print(f"saved {len(uploads)} files to {folder}\nanalysing (a minute or two) ...")
+    ok, log = intake.process_run(run_id, config)
+    print(log.strip())
+    if not ok:
+        raise SystemExit("the files were saved but the analysis failed: the lines above say why")
+
+
 def run_tool(args, config, p):
     if args.stage == "record":
         if not args.run:
@@ -56,6 +89,23 @@ def run_tool(args, config, p):
         else:
             from .georef import click_points
             print(f"saved {click_points(args.run, args.file, config)} control points")
+    elif args.stage == "explore":
+        from .explore import serve
+        try:
+            port = int(args.port) if args.port else 8765
+        except ValueError:
+            p.error("'explore --port' needs a number, for example 8765")
+        serve(config, port)
+    elif args.stage == "add-run":
+        if not (args.run and args.files):
+            p.error("'add-run' needs --run NAME and the drop's files, for example: "
+                    "add-run --run DROP-1 export.zip photos/*.jpg")
+        add_run(args.run, args.files, config)
+    elif args.stage == "settle-test":
+        if not args.run:
+            p.error("'settle-test' needs --run")
+        from .environment import settle_test
+        print(settle_test(args.run, config))
     elif args.stage == "lens":
         if not args.images:
             p.error("'lens' needs --images FOLDER")
@@ -84,6 +134,15 @@ def run_satellite_stage(stage, config, refresh):
     elif stage == "coast-check":
         from .satellite.coast import run_coast_check
         show(run_coast_check(config))
+    elif stage == "thermal":
+        from .satellite.thermal import run_thermal
+        show(run_thermal(config, refresh=refresh))
+    elif stage == "projection":
+        from .satellite.projection import run_projection
+        show(run_projection(config))
+    elif stage == "control-scan":
+        from .satellite.control_scan import run_control_scan
+        show(run_control_scan(config))
     elif stage == "classify":
         from .satellite.analysis import run_classify
         show(run_classify(config)[3].written)
@@ -117,6 +176,8 @@ def finish(args, config):
     if args.stage == "all" and not args.run:  # full rebuild from data/raw
         run_satellite_stage("satellite", config, args.refresh)
         run_satellite_stage("change", config, args.refresh)
+        run_satellite_stage("thermal", config, args.refresh)
+        run_satellite_stage("projection", config, args.refresh)
     runs = [args.run] if args.run else list_runs(config)
     results, card = {}, None
     for run_id in runs:

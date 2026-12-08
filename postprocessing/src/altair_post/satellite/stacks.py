@@ -56,7 +56,7 @@ class Archive:
         log_path = config["paths"]["tables"] / "satellite" / "scene_log.csv"
         if not log_path.exists() or not (folder / "search.json").exists():
             raise FileNotFoundError("run 'python -m altair_post satellite' first")
-        scenes = json.loads((folder / "search.json").read_text())["scenes"]
+        scenes = json.loads((folder / "search.json").read_text(encoding="utf-8"))["scenes"]
         return cls(config, pd.read_csv(log_path), scenes)
 
     def select(self, sensor, years):

@@ -1,7 +1,7 @@
-"""Write a SYNTHETIC demonstration run, so every dashboard page has something to show.
+"""Write a SYNTHETIC demonstration run, so every explorer mode has something to show.
 
 Everything here is generated, nothing was measured. The run is marked with SYNTHETIC.json, so the
-dashboard shows a "synthetic test data" banner. It imitates an Altair Mission Control export
+explorer shows a "synthetic test data" note. It imitates an Altair Mission Control export
 (packet counter, onboard clock, RSSI) of a drop with a parachute that speeds up from rest.
 
     python scripts/seed_demo_run.py            # makes data/raw/runs/SEED-SYNTHETIC-DROP

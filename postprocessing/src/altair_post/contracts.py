@@ -3,7 +3,7 @@
 Standard library only: the dashboard imports this file and nothing else.
 """
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "3.0"  # 3: map explorer files (src/altair_post/contracts.py)
 DATA_KINDS = ["real", "synthetic"]
 STATUSES = ["met", "not met", "not measured"]
 
@@ -81,3 +81,53 @@ IMAGE_KEYS = ["file", "thumb", "class_overlay", "time_utc", "time_source", "time
               "reject_reason", "thumbnail_received"]
 MAP_KEYS = ["id", "file", "kind", "aoi", "epoch", "epoch_label", "sensor", "scene_dates",
             "pixel_size_m", "crs", "bounds_latlon"]
+
+# ---------------------------------------------------------------- map explorer (schema 3)
+# Files in outputs/dashboard/explorer/ and beside it; agreed in src/altair_post/contracts.py.
+
+FINDING_STATUSES = ["supported", "not supported", "not measured", "unreliable", "measured"]
+FINDING_KEYS = ["id", "title", "value", "unit", "low", "high", "status", "evidence", "caveat"]
+FINDING_IDS = ["h1_water", "h1_developed", "heat_reclaimed", "heat_december", "control_noise",
+               "projection_reclaimed", "projection_all_land", "vegetation_check", "h2_cansat",
+               "accuracy"]
+LAYER_KEYS = ["id", "mode", "group", "title", "year", "epoch", "season", "png", "bounds_lonlat",
+              "legend", "source", "caveat", "reliable"]
+LAYER_MODES = ["then_now", "heat", "what_if", "drop", "evidence"]
+LAYER_GROUPS = ["true_colour", "classes", "water", "change", "heat", "relative_heat",
+                "projection", "reclaimed", "control"]
+TRANSITION_CODES = {0: "none or unknown", 1: "stable water", 2: "stable land",
+                    3: "water to built-up", 4: "water to bare/reclaimed",
+                    5: "water to vegetation", 6: "land to water"}
+NOT_MEASURED_I16 = -32768
+# Files that hold only numbers as base64 arrays (skipped by the email check)
+BASE64_FILES = ["explorer/pixels.json", "explorer/whatif.json"]
+JSON_KEYS.update({
+    "explorer/grid.json": ["crs", "resolution_m", "width", "height", "bounds_utm",
+                           "bounds_lonlat", "epochs", "control_aoi", "aoi_name"],
+    "explorer/pixels.json": ["years", "classes_u8", "lst_cK_i16", "transition_u8",
+                             "reclaimed_u8"],
+    "explorer/whatif.json": ["status", "model", "targets", "delta_cK_i16", "rmse_k", "caveats"],
+})
+# Tables copied unchanged from other stages: the explorer relies on these columns at least.
+EXPLORER_CSV_REQUIRED = {
+    "thermal_class_summary.csv": ["area", "season", "epoch", "class", "lst_median_c", "ci_low_c",
+                                  "ci_high_c", "relative_heat_c", "n_scenes", "n_pixels"],
+    "thermal_transitions.csv": ["area", "season", "group", "before_lst_c", "after_lst_c",
+                                "change_vs_stable_land_c", "vs_stable_ci_low_c",
+                                "vs_stable_ci_high_c", "n_pixels"],
+    "thermal_yearly.csv": ["season", "year", "place", "lst_median_c", "n_scenes"],
+    "projection_shares.csv": ["area", "scheme", "year", "class", "share", "ci_low", "ci_high",
+                              "kind", "reliable"],
+    "twin_coast_model.csv": ["model", "cv_r2", "cv_rmse_k", "role"],
+    "twin_coast_scenarios.csv": ["scenario", "from", "to", "share", "status"],
+    "control_change.csv": ["method", "class", "change_ha", "area"],
+    "control_scan.csv": ["name", "lat", "lon", "water_to_land_ha", "land_to_water_ha", "verdict"],
+    "environment_windows.csv": ["period", "quantity", "sensor", "status", "reason", "flags",
+                                "window_start_s", "window_end_s", "median", "std",
+                                "slope_per_min", "readings", "settle_s", "search_rise_c"],
+    "environment_comparison.csv": ["comparison", "quantity", "cansat_value", "other_value",
+                                   "difference", "tolerance", "verdict", "reason"],
+    "thermal_link.csv": ["place", "source_of_position", "class", "lst_aug_oct_c",
+                         "lst_december_c", "relative_heat_c", "thermal_pixels", "cansat_air_c",
+                         "power_air_c", "note"],
+}
