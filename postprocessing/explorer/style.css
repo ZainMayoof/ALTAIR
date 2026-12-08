@@ -220,3 +220,8 @@ button.inline { color: var(--blue); text-decoration: underline; text-underline-o
 .columns.four { grid-template-columns: 1fr auto auto auto; }
 .columns .up { color: var(--blue); font-weight: 600; }
 .columns .down { color: var(--warn); font-weight: 600; }
+.share-chart { cursor: default; height: 180px; }
+.share-line { fill: none; stroke-width: 2; }
+.share-line.projected { stroke-dasharray: 5 3; }
+.chart-grid { stroke: var(--rule); }
+.share-end { font-weight: 600; fill: var(--ink); }

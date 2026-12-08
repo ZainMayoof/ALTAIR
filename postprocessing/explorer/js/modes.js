@@ -3,7 +3,7 @@
 //   side(app)   -> the plain text in the side column (built with el())
 // One fact lives in one mode only, so nothing is repeated between modes.
 
-import { lineChart } from "./chart.js";
+import { lineChart, shareChart } from "./chart.js";
 import { CLASS_COLOURS } from "./note.js";
 
 // ------------------------------------------------------------- small helpers
@@ -111,7 +111,10 @@ const thenNow = {
     const right = findLayer(data, { group: "classes", year: latest });
     const scene = { left, right: year === latest || projected ? null : right,
                     swipe: year === latest || projected ? null : { left: String(left.year), right: String(latest) } };
-    if (projected) scene.caption = projectionCaption(data, year);
+    if (projected) {
+      scene.caption = projectionCaption(data, year);
+      scene.overlay = changedOutline(data, firstProjectionYear(data), latest);
+    }
     else if (left && left.reliable === false) scene.dim = `unreliable: ${left.caveat || "see notes"}`;
     return scene;
   },
@@ -166,8 +169,74 @@ function areaBlock(data, year) {
 
 // The words above the map in a projected year: what it is and what the map shows.
 function projectionCaption(data, year) {
+  const first = firstProjectionYear(data), last = latestClassYear(data);
   return { title: `${year ? year + ": " : ""}prediction from the trend, shares only`,
-           detail: `The map is ${latestClassYear(data)}, the last real year. The trend gives how much of each class, not where.` };
+           detail: `Map: ${last}, the last real year. Dark outline: land that changed class ${first}–${last}, ` +
+                   "where the trend comes from." };
+}
+
+function firstProjectionYear(data) {
+  const table = data.tables.projection_shares;
+  const observed = (table || []).filter(r => r.kind === "observed").map(r => r.year);
+  return observed.length ? Math.min(...observed) : null;
+}
+
+// Navy edge around pixels whose class changed between two real years (built-up and
+// bare count as one, "developed", because the two are often confused). Cached.
+const outlineCache = {};
+function changedOutline(data, from, to) {
+  const pixels = data.pixels;
+  if (!pixels || !pixels.classes || from === null) return null;
+  const key = `${from}-${to}`;
+  if (outlineCache[key]) return outlineCache[key];
+  const { width, height } = data.grid, size = width * height;
+  const a = pixels.years.indexOf(from), b = pixels.years.indexOf(to);
+  if (a < 0 || b < 0) return null;
+  const group = v => (v === 3 ? 2 : v);
+  const changed = new Uint8Array(size);
+  for (let i = 0; i < size; i++) {
+    const p = pixels.classes[a * size + i], q = pixels.classes[b * size + i];
+    changed[i] = p > 0 && q > 0 && group(p) !== group(q) ? 1 : 0;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  const context = canvas.getContext("2d");
+  const image = context.createImageData(width, height);
+  const at = (c, r) => c >= 0 && r >= 0 && c < width && r < height && changed[r * width + c] === 1;
+  for (let r = 0; r < height; r++) {
+    for (let c = 0; c < width; c++) {
+      if (!at(c, r)) continue;
+      if (at(c - 1, r) && at(c + 1, r) && at(c, r - 1) && at(c, r + 1)) continue;
+      image.data.set([19, 33, 60, 255], (r * width + c) * 4);
+    }
+  }
+  context.putImageData(image, 0, 0);
+  outlineCache[key] = canvas;
+  return canvas;
+}
+
+const SHARE_COLOURS = { water: "#0072b2", "built-up": "#d55e00", "bare/reclaimed": "#b59a00",
+                        "developed (built-up + bare)": "#d55e00", vegetation: "#009e73" };
+const projectionArea = { value: null };
+
+// Line chart of class shares, real years then the projection, for one area.
+function shareBlock(data, year, scheme, app) {
+  const table = data.tables.projection_shares;
+  const areas = [...new Set(table.map(r => r.area))];
+  const area = areas.includes(projectionArea.value) ? projectionArea.value : areas[0];
+  const here = table.filter(r => r.area === area && r.scheme === scheme);
+  const classes = [...new Set(here.map(r => r.class))];
+  const series = classes.map(name => ({
+    name, colour: SHARE_COLOURS[name] || "#586378",
+    points: here.filter(r => r.class === name).sort((p, q) => p.year - q.year).map(r => ({
+      year: r.year, share: r.share, low: r.ci_low, high: r.ci_high, projected: r.kind === "projected" })),
+  }));
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "chart share-chart");
+  svg.setAttribute("aria-label", `share of each class over the years, ${area}`);
+  requestAnimationFrame(() => shareChart(svg, { series, year, label: `Share of ${area}, solid real, dashed trend` }));
+  return [areas.length > 1 ? choice(areas.map(x => [x, x]), area, v => { projectionArea.value = v; app.render(); }) : null,
+          svg];
 }
 
 // Per class: share now (last mapped year), share in the projected year, and the
@@ -182,7 +251,8 @@ function projectionBlock(data, year, app) {
   const scheme = schemes.includes(projectionScheme.value) ? projectionScheme.value : schemes[0];
   const blocks = [el("p", { class: "quiet" }, `Share of each class in ${year} if the 2013–2026 trend continues.`),
     schemes.length > 1 ? choice(schemes.map(x => [x, x]), scheme,
-                                v => { projectionScheme.value = v; app.render(); }) : null];
+                                v => { projectionScheme.value = v; app.render(); }) : null,
+    ...shareBlock(data, year, scheme, app)];
   for (const area of [...new Set(table.map(r => r.area))]) {
     const rowsHere = table.filter(r => r.area === area && r.scheme === scheme);
     const future = rowsHere.filter(r => r.year === year && r.kind === "projected");

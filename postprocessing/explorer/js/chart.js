@@ -66,3 +66,53 @@ export function lineChart(svg, { series, label, marks = [], onScrub }) {
 function round(v) {
   return Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1);
 }
+
+// Share of each class over the years, 0 to 100%. Real years are solid lines,
+// projected years dashed with their 95% range shaded; a gold line marks the
+// year chosen on the ruler. series: [{name, colour, points: [{year, share,
+// low, high, projected}]}] with shares between 0 and 1.
+export function shareChart(svg, { series, year, label }) {
+  const width = svg.clientWidth || 300, height = svg.clientHeight || 170;
+  const pad = { left: 34, right: 40, top: 20, bottom: 22 };
+  svg.replaceChildren();
+  const all = series.flatMap(s => s.points);
+  if (all.length < 2) {
+    svg.append(element("text", { x: 0, y: 20, class: "chart-empty" }, `${label}: not measured`));
+    return;
+  }
+  const y0 = Math.min(...all.map(p => p.year)), y1 = Math.max(...all.map(p => p.year));
+  const x = v => pad.left + (v - y0) / (y1 - y0) * (width - pad.left - pad.right);
+  const y = v => height - pad.bottom - v * (height - pad.top - pad.bottom);
+  svg.append(element("text", { x: 0, y: 11, class: "chart-label" }, label));
+  [0, 0.5, 1].forEach(v => {
+    svg.append(element("line", { x1: pad.left, x2: width - pad.right, y1: y(v), y2: y(v),
+                                 class: v === 0 ? "chart-axis" : "chart-grid" }));
+    svg.append(element("text", { x: pad.left - 5, y: y(v) + 4, class: "chart-tick", "text-anchor": "end" },
+                       `${Math.round(v * 100)}%`));
+  });
+  const lastReal = Math.max(...all.filter(p => !p.projected).map(p => p.year));
+  [y0, lastReal, y1].filter((v, i, a) => a.indexOf(v) === i).forEach(v =>
+    svg.append(element("text", { x: x(v), y: height - 6, class: "chart-tick", "text-anchor": "middle" }, String(v))));
+  svg.append(element("line", { x1: x(lastReal), x2: x(lastReal), y1: pad.top, y2: height - pad.bottom, class: "chart-mark" }));
+  const path = points => points.map((p, i) => `${i ? "L" : "M"}${x(p.year).toFixed(1)},${y(p.share).toFixed(1)}`).join("");
+  for (const s of series) {
+    const real = s.points.filter(p => !p.projected);
+    const ahead = s.points.filter(p => p.projected);
+    const joined = real.length ? [real[real.length - 1], ...ahead] : ahead;
+    const band = joined.filter(p => p.low != null && p.high != null || !p.projected);
+    if (ahead.length && band.length > 1) {
+      const top = band.map(p => [x(p.year), y(p.projected ? p.high : p.share)]);
+      const bottom = band.map(p => [x(p.year), y(p.projected ? p.low : p.share)]).reverse();
+      svg.append(element("path", { d: "M" + [...top, ...bottom].map(q => q.map(n => n.toFixed(1)).join(",")).join("L") + "Z",
+                                   fill: s.colour, "fill-opacity": 0.18, stroke: "none" }));
+    }
+    svg.append(element("path", { d: path(real), class: "share-line", stroke: s.colour }));
+    if (ahead.length) svg.append(element("path", { d: path(joined), class: "share-line projected", stroke: s.colour }));
+    const end = s.points[s.points.length - 1];
+    svg.append(element("text", { x: width - pad.right + 4, y: y(end.share) + 4, class: "chart-tick share-end" },
+                       `${Math.round(end.share * 100)}%`));
+  }
+  if (year >= y0 && year <= y1) {
+    svg.append(element("line", { x1: x(year), x2: x(year), y1: pad.top - 4, y2: height - pad.bottom, class: "chart-cursor" }));
+  }
+}
