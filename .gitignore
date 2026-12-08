@@ -8,3 +8,9 @@ build/
 *.bin
 .DS_Store
 Thumbs.db
+
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+Altair_Flight_v1.2/tests/results.txt

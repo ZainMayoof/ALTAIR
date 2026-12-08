@@ -1,3 +1,13 @@
+## Current software
+
+- [Mission Control GUI](Altair_Mission_Control/README.md)
+- [Flight v1.2](Altair_Flight_v1.2): Nano, ESP32-CAM and ground station sketches with their accompanying Protocol.h files.
+- [Previous Arduino code and setup](https://github.com/ZainMayoof/ALTAIR/tree/legacy) are preserved on `legacy`.
+
+The flight sources are uploaded as supplied. Their existing offline checks currently pass 6/8: the three Protocol.h files differ, and source checks expect disabled RF transmission while the supplied Nano/ground headers enable it. Hardware validation is still required.
+
+The project overview below describes the previous code and hardware setup; consult `legacy` for its referenced sketches.
+
 <p align="center">
   <img src=".github/altair-logo.png" alt="ALTAIR team logo" width="240">
 </p>
@@ -67,12 +77,12 @@ The flight sketch selects radio pins D10/D9/D2 explicitly. The ground-station sk
 
 | File | Purpose |
 | --- | --- |
-| [CANSAT.ino](Code/CANSAT.ino) | Flight sensor readings, startup motion calibration and LoRa telemetry |
-| [GROUND_STATION.ino](Code/GROUND_STATION.ino) | Receives LoRa packets and forwards them unchanged to USB serial |
-| [Dht11.ino](Code/Tests/Dht11.ino) | DHT11 temperature and humidity check on D6 |
-| [TEST_IMU.ino](Code/Tests/TEST_IMU.ino) | MPU device identification and raw motion readings |
-| [TEST_LoRaReceiver.ino](Code/Tests/TEST_LoRaReceiver.ino) | Radio reception check with human-readable output and RSSI |
-| [TEST_sensors_wired.ino](Code/Tests/TEST_sensors_wired.ino) | Direct USB test: connect the CanSat's Nano to a laptop and read all sensors without a ground receiver |
+| [CANSAT.ino](https://github.com/ZainMayoof/ALTAIR/blob/legacy/Code/CANSAT.ino) | Flight sensor readings, startup motion calibration and LoRa telemetry |
+| [GROUND_STATION.ino](https://github.com/ZainMayoof/ALTAIR/blob/legacy/Code/GROUND_STATION.ino) | Receives LoRa packets and forwards them unchanged to USB serial |
+| [Dht11.ino](https://github.com/ZainMayoof/ALTAIR/blob/legacy/Code/Tests/Dht11.ino) | DHT11 temperature and humidity check on D6 |
+| [TEST_IMU.ino](https://github.com/ZainMayoof/ALTAIR/blob/legacy/Code/Tests/TEST_IMU.ino) | MPU device identification and raw motion readings |
+| [TEST_LoRaReceiver.ino](https://github.com/ZainMayoof/ALTAIR/blob/legacy/Code/Tests/TEST_LoRaReceiver.ino) | Radio reception check with human-readable output and RSSI |
+| [TEST_sensors_wired.ino](https://github.com/ZainMayoof/ALTAIR/blob/legacy/Code/Tests/TEST_sensors_wired.ino) | Direct USB test: connect the CanSat's Nano to a laptop and read all sensors without a ground receiver |
 
 The direct USB test prints a two-second sensor record with relative altitude and GPS freshness status. It does not use LoRa. Its CSV layout differs from flight telemetry. The radio diagnostic adds labels and RSSI, so use `GROUND_STATION.ino` for the dashboard feed.
 
