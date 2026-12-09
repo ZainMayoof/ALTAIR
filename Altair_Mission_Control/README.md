@@ -15,7 +15,7 @@ The application works offline after installation. Data is in `data/missions.sqli
 
 ## Protocol
 
-Exactly matches `Altair_Ground_Station.ino` and `Protocol.h` from v1.2. A complete telemetry update is a 14-field legacy CSV followed by M (metadata), C (camera) and R (RSSI/SNR). B is a flight boot/reset notice, I is a hexadecimal thumbnail chunk, and # is a receiver notice. Incomplete/malformed groups are not promoted to live telemetry; their decoded raw lines are still logged. `nan` becomes a missing value. The team filter defaults to ID 9. The dashboard does not command the CanSat, and does not change RF settings.
+Exactly matches `Altair_Ground_Station.ino` and `Protocol.h` from v1.2. A complete telemetry update is a 14-field legacy CSV followed by M (metadata), C (camera) and R (RSSI/SNR). B is a flight boot/reset notice, I is a hexadecimal thumbnail chunk, and # is a receiver notice. Incomplete/malformed groups are not promoted to live telemetry; their decoded raw lines are still logged. `nan` becomes a missing value. The team filter defaults to ID 2. The dashboard does not command the CanSat, and does not change RF settings.
 
 ## Features and limitations
 

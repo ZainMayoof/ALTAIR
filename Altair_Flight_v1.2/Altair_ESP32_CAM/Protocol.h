@@ -1,40 +1,56 @@
+// ALTAIR SHARED NANO SETTINGS - protocol v2
+// Keep the flight and ground Nano copies identical. ESP32 v1.3 does not use this file.
+//
+// Options:
+//   TEAM_ID: packet identity, 0..255; flight, receiver and MC filter must match.
+//   RF_HZ: assigned LoRa channel in Hz; 433800000 means 433.8 MHz.
+//   RF_BW / RF_SF / RF_CR / RF_SYNC: matching radio settings at both ends.
+//   RF_TX_AUTHORIZED: true allows flight radio transmission; false disables it.
+//   AUTHORIZED_HEXSTAR_PROFILE: false selects 8 dBm / 10% duty ceiling;
+//                              true selects 17 dBm / 12% with separate approval.
+//   SAMPLE_MS / TELEMETRY_MS: sensor and radio scheduling intervals in ms.
+//   THUMBNAILS_ENABLED: legacy UART/LoRa image chunks; not Wi-Fi photos.
+//   CAMERA_MODE and DASHBOARD_MODE are selected in the Nano sketches.
+//
+// Current assignment: team 2, channel 433.8 MHz. Other settings are unchanged.
+
 #pragma once
 #include <Arduino.h>
 #include <math.h>
 #include <string.h>
 // =============================================================
-// SHARED SETTINGS — keep this file IDENTICAL in all three folders.
-// Change the values here, then copy Protocol.h to the other folders.
+// SHARED SETTINGS — keep this file IDENTICAL in the two Nano folders.
+// Change the values here, then copy Protocol.h to the other Nano folder. ESP v1.3 does not use it.
 // Wire protocol remains version 2, compatible with v1.1.
 // =============================================================
-// CHANGE THIS FOR YOUR ASSIGNED TEAM ID (0..255; same on all boards).
-const uint8_t TEAM_ID = 9;
+// Team identity for Nano telemetry.
+const uint8_t TEAM_ID = 2;
 const uint8_t PROTOCOL = 2, MAGIC = 0xA7, CHUNK_BYTES = 64;
 
-// CHANGE THIS FOR THE ORGANIZER-ASSIGNED RADIO CHANNEL (Hz).
-const long RF_HZ = 433920000L;
+// Assigned LoRa frequency in Hz.
+const long RF_HZ = 433800000L;
 // Keep SF7/BW125k/CR4/5 unless range tests justify a coordinated change.
 const long RF_BW = 125000L;
 const uint8_t RF_SF = 7, RF_CR = 5, RF_SYNC = 0x12;
 const uint16_t RF_PREAMBLE = 8;
 
-// CHANGE THIS FOR RF POWER (false = 8 dBm / 10%; true = 17 dBm / 12%).
+// Transmit power and duty profile (see option guide above).
 // The true option requires explicit authorization of BOTH power and duty cycle.
 const bool AUTHORIZED_HEXSTAR_PROFILE = false;
 const int8_t RF_DBM = AUTHORIZED_HEXSTAR_PROFILE ? 17 : 8;
 constexpr float RF_DUTY = AUTHORIZED_HEXSTAR_PROFILE ? 0.12f : 0.10f;
 // Working budget is below the ceiling to leave a safety margin.
 constexpr uint16_t RF_WORK_PERMILLE = AUTHORIZED_HEXSTAR_PROFILE ? 112 : 92;
-// CHANGE THIS TO ENABLE RF TRANSMISSION (false = USB-only; true = RF permitted).
+// Allow flight radio transmission.
 // Only enable after confirming applicable spectrum/airborne/event authorization.
 const bool RF_TX_AUTHORIZED = false;
 const uint32_t AIR_CAP_US = 350000;
 
-// CHANGE THIS FOR SENSOR AND RADIO TIMING (milliseconds).
+// Scheduling intervals in milliseconds.
 // 1200 ms is selected for BOTH profiles; leave at 1200 for image airtime.
 const uint32_t SAMPLE_MS = 500, TELEMETRY_MS = 1200, UART_BAUD = 9600;
-// CHANGE THIS FOR THUMBNAILS (false = off; true = on).
-// Start with false for the telemetry-only tests, then enable on Nano and ESP.
+// Legacy thumbnail support; unrelated to ESP32 Wi-Fi downloads.
+// Requires compatible legacy camera UART firmware.
 const bool THUMBNAILS_ENABLED = true;
 // Keep 1200-byte wire limit for old v1.1 ESP compatibility.
 // New ESP tries to target 512 bytes, but JPEG overhead may exceed that.
