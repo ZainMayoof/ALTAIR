@@ -5,7 +5,7 @@ from protocol import Parser
 from store import Store
 from app import create_app,Station
 from fastapi.testclient import TestClient
-FRAME=['28.40,1013.82,-4.75,0.00,0.00,8.00,0.72,0.14,0.76,0.000000,0.000000,58.00,4.35,9','M,44,1280,3074,1536536,47,40,0,0,0,0','C,0,0,0,0,65535,0,0','R,-73,9.8']
+FRAME=['28.40,1013.82,-4.75,0.00,0.00,8.00,0.72,0.14,0.76,0.000000,0.000000,58.00,4.35,2','M,44,1280,3074,1536536,47,40,0,0,0,0','C,0,0,0,0,65535,0,0','R,-73,9.8']
 def parse(lines=FRAME):
  p=Parser();return [r for l in lines if (r:=p.feed(l,1.0))]
 def test_actual_frame():
@@ -15,7 +15,7 @@ def test_actual_frame():
 def test_malformed_and_recover():
  r=parse([FRAME[0],FRAME[2],FRAME[3],*FRAME]);assert [k for k,_ in r]==['error','error','packet']
  assert parse([FRAME[0].replace('28.40','inf')])[0][0]=='error'
- assert parse([FRAME[0].replace(',9',',8')])[0][0]=='error'
+ assert parse([FRAME[0].replace(',2',',8')])[0][0]=='error'
 
 def test_nan():
  [(kind,p)]=parse([FRAME[0].replace('28.40','nan'),*FRAME[1:]]);assert p['temperature'] is None
