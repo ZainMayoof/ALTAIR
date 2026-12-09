@@ -14,15 +14,13 @@
 // =====================================================
 // ALTAIR - ESP32-CAM FLIGHT CANDIDATE v1.3 (based on Hexstar Rev 3)
 // AI-Thinker ESP32-CAM
-// Mission timer + capture + SD gallery + downloads
+// Automatic photo capture to microSD; Wi-Fi disabled for flight
 // =====================================================
 
 // Set this to the number written on the back of this ESP32-CAM (1, 2, 3, 4 ...).
-// Camera number identifies the physical camera in mission logs. SSID is configured separately.
+// Camera number identifies the physical camera in mission logs.
 #define CAMERA_NUMBER 2
 
-const String AP_SSID = "ALTAIR-CAM";
-#include "secrets.h"  // Local file; excluded from GitHub.
 
 WebServer server(80);
 bool serverReady = false;
@@ -1049,25 +1047,9 @@ void setup(){
   appendText(joinPath(missionDir,"mission_log.txt"),String("resolution=")+(psramFound()?"640x480":"320x240")+"\njpeg_quality=12\n");
 
 
-  // Wi-Fi is optional for acquisition: a failed AP does not stop SD capture.
-  WiFi.mode(WIFI_AP);
-  bool wifiOK=WiFi.softAP(AP_SSID.c_str(),AP_PASSWORD);
-  if(wifiOK){
-    server.on("/",HTTP_GET,handleRoot);
-    server.on("/status",HTTP_GET,handleStatus);
-    server.on("/latest",HTTP_GET,handleLatest);
-    server.on("/missions",HTTP_GET,handleMissions);
-    server.on("/capture",HTTP_GET,handleCapture);
-    server.on("/list",HTTP_GET,handleList);
-    server.on("/manifest",HTTP_GET,handleManifest);
-    server.on("/logo",HTTP_GET,handleLogo);
-    server.on("/download-all",HTTP_GET,handleDownloadAll);
-    server.on("/view",HTTP_GET,[](){handleSavedImage(false);});
-    server.on("/download",HTTP_GET,[](){handleSavedImage(true);});
-    server.begin();
-    serverReady = true;
-    Serial.printf("Wi-Fi: %s\nPassword: %s\nDashboard: http://%s\n",AP_SSID.c_str(),AP_PASSWORD,WiFi.softAPIP().toString().c_str());
-  }else{Serial.println("WARNING: Wi-Fi startup failed; automatic SD capture will continue");}
+  // SD-only flight mode: keep autonomous capture while the radio stays off.
+  WiFi.mode(WIFI_OFF);
+  Serial.println("Wi-Fi disabled; photographs are saved to microSD only");
   Serial.printf("Mission: %s; interval=%lu ms; continuous capture until power off\n",missionDir.c_str(),(unsigned long)AUTO_INTERVAL_MS);
   // Keep the camera acquisition task independent of the HTTP loop.
   if(xTaskCreate(captureTask,"altairCapture",8192,nullptr,2,nullptr)!=pdPASS){missionStartMs=millis();finishMission("Cannot start capture task",true);}
