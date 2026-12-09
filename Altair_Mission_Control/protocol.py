@@ -19,7 +19,7 @@ def number(x):
 
 class Parser:
     """Collect only complete CSV/M/C/R groups. Never attach a later R to an older frame."""
-    def __init__(self, team=9): self.team=team; self.pending=None; self.stage=0
+    def __init__(self, team=2): self.team=team; self.pending=None; self.stage=0
     def reset(self): self.pending=None; self.stage=0
     def feed(self,line,now):
         line=line.strip(); p=line.split(','); kind=p[0]
