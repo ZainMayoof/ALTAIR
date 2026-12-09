@@ -49,3 +49,6 @@ dialog{background:#111c2a;border-color:#3b5269;border-radius:16px;padding:23px;b
 
 /* Keep the camera link card as tall as its content beside the link charts. */
 .payload-grid > .panel:first-child { align-self: start; }
+
+/* Compact standalone camera link, including narrow layouts. */
+#overview .payload-grid > .panel:first-child { height: max-content; min-height: 0; align-self: start; }
