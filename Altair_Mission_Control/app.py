@@ -20,7 +20,7 @@ class Station:
     def ports(self):
         if serial is None:return []
         return [dict(port=p.device,description=p.description,serial=p.serial_number,vid=p.vid,pid=p.pid,location=p.location) for p in list_ports.comports()]
-    def start(self,source,port=None,team=9):
+    def start(self,source,port=None,team=2):
         with self.lock:
             if self.session is not None:raise ValueError('Stop the current session first')
             self.identity=None
@@ -60,7 +60,7 @@ class Station:
             i=0; start=time.monotonic()
             while not stop.is_set():
                 t=time.monotonic()-start;h=max(0,90-t*1.8);pressure=1013.25*(1-h/44330)**(1/.1903)
-                lines=[f'{26+math.sin(t/7):.2f},{pressure:.2f},{h:.2f},2,0,8,{.1*math.sin(t):.2f},0.14,0.98,0,0,58,4.33,9',f'M,1,{i},{i*2},{int(t*1000)},47,{i+1},0,0,0,0','C,0,0,0,0,65535,0,0',f'R,{-73+int(3*math.sin(t/3))},{9.5+math.sin(t):.1f}']
+                lines=[f'{26+math.sin(t/7):.2f},{pressure:.2f},{h:.2f},2,0,8,{.1*math.sin(t):.2f},0.14,0.98,0,0,58,4.33,2',f'M,1,{i},{i*2},{int(t*1000)},47,{i+1},0,0,0,0','C,0,0,0,0,65535,0,0',f'R,{-73+int(3*math.sin(t/3))},{9.5+math.sin(t):.1f}']
                 for line in lines:self.ingest(s,line)
                 i+=1;stop.wait(1.2)
             return
@@ -125,7 +125,7 @@ def create_app(db_path=None):
         station.end();store.db.close()
     api=FastAPI(title='Altair Mission Control',lifespan=lifespan);api.state.station=station;api.state.store=store
     class Connect(BaseModel):
-        source:str='serial';port:str|None=None;team:int=9
+        source:str='serial';port:str|None=None;team:int=2
     class Label(BaseModel):
         name:str
     class Event(BaseModel):
@@ -140,7 +140,7 @@ def create_app(db_path=None):
     def state():return station.state()
     @api.post('/api/connect')
     def connect(body:Connect):
-        if body.source not in ('serial','demo') or not 0<=body.team<=255 or (body.source=='demo' and body.team!=9):raise HTTPException(400,'Invalid source or team')
+        if body.source not in ('serial','demo') or not 0<=body.team<=255 or (body.source=='demo' and body.team!=2):raise HTTPException(400,'Invalid source or team')
         try:return {'session':station.start(body.source,body.port,body.team)}
         except ValueError as e:raise HTTPException(400,str(e))
     @api.post('/api/disconnect')
