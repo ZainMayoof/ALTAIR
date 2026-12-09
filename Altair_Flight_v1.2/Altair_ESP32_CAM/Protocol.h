@@ -3,8 +3,8 @@
 #include <math.h>
 #include <string.h>
 // =============================================================
-// SHARED SETTINGS — keep this file IDENTICAL in all three folders.
-// Change the values here, then copy Protocol.h to the other folders.
+// SHARED SETTINGS — keep this file IDENTICAL in the two Nano folders.
+// Change the values here, then copy Protocol.h to the other Nano folder. ESP v1.3 does not use it.
 // Wire protocol remains version 2, compatible with v1.1.
 // =============================================================
 // CHANGE THIS FOR YOUR ASSIGNED TEAM ID (0..255; same on all boards).
@@ -12,7 +12,7 @@ const uint8_t TEAM_ID = 9;
 const uint8_t PROTOCOL = 2, MAGIC = 0xA7, CHUNK_BYTES = 64;
 
 // CHANGE THIS FOR THE ORGANIZER-ASSIGNED RADIO CHANNEL (Hz).
-const long RF_HZ = 433920000L;
+const long RF_HZ = 433800000L;
 // Keep SF7/BW125k/CR4/5 unless range tests justify a coordinated change.
 const long RF_BW = 125000L;
 const uint8_t RF_SF = 7, RF_CR = 5, RF_SYNC = 0x12;
