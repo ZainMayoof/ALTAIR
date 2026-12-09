@@ -821,7 +821,7 @@ poll();
 </body>
 </html>
 )HTML";
-  html.replace("%SSID%", AP_SSID);
+  html.replace("%SSID%", "Wi-Fi disabled");
   server.sendHeader("Cache-Control","no-store");
   server.send(200, "text/html", html);
 }
