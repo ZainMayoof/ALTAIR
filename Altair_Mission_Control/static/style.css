@@ -46,3 +46,6 @@ dialog{background:#111c2a;border-color:#3b5269;border-radius:16px;padding:23px;b
 @media(max-width:1250px){.shell{grid-template-columns:165px minmax(0,1fr)}.summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.summary-grid .flight{grid-row:span 2}.summary-grid .panel{min-height:0}.summary-grid .flight{align-self:stretch}.payload-grid{grid-template-columns:1fr}}
 @media(max-width:740px){header{position:static;height:auto;min-height:78px;padding:12px 15px;flex-wrap:wrap}.top-status{gap:8px;flex-wrap:wrap}.shell{display:block}aside{position:static;flex-direction:row;height:auto;padding:8px;overflow:auto;gap:5px}.nav{padding:10px;white-space:nowrap}.nav svg{width:16px;height:16px}main{padding:20px 14px}.summary-grid,.chart-grid,.inspect-grid{grid-template-columns:1fr}.summary-grid .flight{grid-row:auto}.pagehead{align-items:flex-start;flex-wrap:wrap}.panel{padding:16px}.section-head{flex-wrap:wrap}.chart-card canvas{height:150px}.brand small{font-size:9px}.top-status #clock{font-size:10px}.payload-grid{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
+
+/* Keep the camera link card as tall as its content beside the link charts. */
+.payload-grid > .panel:first-child { align-self: start; }
