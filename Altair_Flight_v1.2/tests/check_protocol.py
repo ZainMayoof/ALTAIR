@@ -43,6 +43,6 @@ class Checks(unittest.TestCase):
   f=(ROOT/'Altair_Flight_Nano/Altair_Flight_Nano.ino').read_text();e=(ROOT/'Altair_ESP32_CAM/Altair_ESP32_CAM.ino').read_text()
   for mode in ('STANDALONE','ONE_WAY','TWO_WAY','AUTO_DETECT'):
    self.assertIn(mode,f)
-  self.assertIn('token == 0',f);self.assertIn('handleManifest',e);self.assertIn('xTaskCreate(captureTask',e);self.assertIn('WiFi.softAP',e)
+  self.assertIn('token == 0',f);self.assertIn('handleManifest',e);self.assertIn('xTaskCreate(captureTask',e);self.assertIn('WiFi.mode(WIFI_OFF)',e);self.assertNotIn('WiFi.softAP(',e)
   self.assertIn('if (chunkReady) return;',f);self.assertIn('acceptedChunk.alreadyAccepted(incoming)',f)
 if __name__=='__main__':unittest.main(verbosity=2)
