@@ -61,10 +61,10 @@ works offline: every picture it shows is exported by the pipeline. Five modes (k
 | Mode | What you do |
 |---|---|
 | Then and now | drag the year along the ruler (1986 to 2036) or the swipe line; click a spot for its story |
-| Heat | swap August to October and December, surface °C or heat above open water |
+| Heat | swap August to October and December, surface °C or heat above open water; "where to look first" marks the hottest and coolest thirds of reclaimed land; our ground stops as points |
 | What if | paint vegetation, buildings or bare fill on reclaimed land and see the modelled surface change |
 | The drop | scrub the height or temperature chart; photos appear when their time matches |
-| Evidence | each finding, its 95% range and the map that shows it |
+| Evidence | each finding, its 95% range, the map that shows it, and for measured findings the decision it informs |
 
 It only reads `outputs/dashboard/`, written by the last `export` or `all`. Run
 `python -m altair_post all --run <run_id>` for the run you want to show, then reload the page.
@@ -166,6 +166,27 @@ processes every run.
 
 ## Drop day
 
+The one-page checklist is `docs/drop_day_runbook.md`.
+
+```bash
+python -m altair_post readiness [--run <run_id>]   # what is in place; exits non-zero if something blocks
+python -m altair_post pack                         # ZIP of the explorer and its results for a USB stick
+```
+
+`readiness` blocks without satellite outputs or a valid `outputs/dashboard/`, warns about config
+values that are still `null`, and with `--run` names the fallback level:
+
+| Level | What we have | What still works |
+|---|---|---|
+| A | telemetry and camera photos | everything |
+| B | telemetry and radio thumbnails | flight, environment, thumbnails with approximate heights, satellite, explorer |
+| C | telemetry with humidity, no images | flight, ground readings, reference comparison, satellite, explorer |
+| D | telemetry, humidity `nan` throughout | as C, humidity `not measured` |
+| E | no usable telemetry | satellite results, ground transect, explorer, scorecard |
+
+`pack` writes `outputs/altair_explorer_<time>.zip`. Unzip it on any computer with Python 3, run
+`python3 -m http.server 8765` inside, and open `http://localhost:8765/explorer/`. No internet needed.
+
 1. Record the flight in Altair Mission Control, then export the session ZIP. Then either:
    - in the explorer (`python -m altair_post explore`), press **Add drop data** (top right) or drag
      the files anywhere onto the page: the ZIP, the flight log and the photos. Check what it says
@@ -189,6 +210,14 @@ processes every run.
 | `flight_log.yaml` | release height, times, camera, reference readings, clock sync |
 | `images/`, `thumbnails/` | camera files, and previews received over radio (the Altair ZIP holds them as `thumbnails/<boot>_<image>.jpg`) |
 | `images_manifest.csv` | optional: `file,capture_time_utc,time_source,time_uncertainty_s` |
+| `images/metadata.csv` | the SD camera's own log (`filename,boot_ms,...`) from its `MISSION_###` folder; camera clock, not UTC |
+| `transect.csv` | optional: the team's ground stops (template `templates/transect.example.csv`) |
+
+A run with no telemetry file is accepted if it has `flight_log.yaml` or `transect.csv` (level E):
+every telemetry result is then `not measured`.
+
+The CanSat id expected in each packet is `ingest.expected_radio_id` in `config.yaml` (2, from
+`Protocol.h` on `main`). Packets with another id are counted in `qc_summary.md`, never dropped.
 
 What the Altair Mission Control export adds: a packet counter, so packet delivery (success
 criterion S5) is measured exactly instead of estimated; an onboard clock (`flight_ms`), used for
@@ -203,9 +232,17 @@ Only one telemetry file is required. Anything missing is reported as
 
 ### Image times
 A time is taken from, in order: the onboard log image counter; the file name
-(`20261210T081530.250Z.jpg`, UTC); the manifest; a clock sync photo
-(`camera_sync: {utc, camera_ms, uncertainty_s}` in the flight log, with file names
-like `IMG_ms81234.jpg`). Without one, the image has no height. Nothing is guessed.
+(`20261210T081530.250Z.jpg`, UTC); the manifest; a clock sync photo. The SD camera on `main`
+names its photos `IMG_0001.jpg` and writes `metadata.csv` with its own millisecond clock
+(`boot_ms`), not UTC. To turn that into UTC, photograph a phone showing UTC seconds with the
+camera running, and write `camera_sync: {file: IMG_0003.jpg, utc: "2026-12-12T08:05:12Z",
+uncertainty_s: 1}` in the flight log. (`camera_ms` instead of `file` still works for names like
+`IMG_ms81234.jpg`.) Without one, the image has no height. Nothing is guessed.
+
+Radio thumbnails (`thumbnails/<camera boot>_<image>.jpg` in the ZIP) get the time of the first
+packet whose saved-image count reached that image (`time_source` `camera_counter_step`, uncertainty
+one packet interval), then a height. They go to `thumbnail_index.csv`, and stand in for photos in
+the explorer when no SD photos came back. A camera boot that is not in the telemetry gives no height.
 
 ## All stages
 
@@ -225,8 +262,11 @@ like `IMG_ms81234.jpg`). Without one, the image has no height. Nothing is guesse
 | `thermal` | Landsat surface temperature by land class and by change (Aug to Oct and December) |
 | `projection` | trend projection of reclaimed land to 2031 and 2036, with a backtest |
 | `thermal-link` | satellite surface temperature at the drop site, beside the CanSat readings |
+| `transect` | the team's ground stops beside Landsat surface temperature (needs `transect.csv` in the run) |
 | `settle-test` | how long the can's thermometer takes to settle (bench test run) |
 | `add-run` | copy a drop's files into a new run folder and analyse it |
+| `readiness` | drop-day checklist; `--run` adds the run's fallback level |
+| `pack` | ZIP of the explorer and its results, to open offline from a USB stick |
 | `explore` | open the results explorer |
 | `scorecard`, `export`, `all` | success criteria and `outputs/dashboard/` |
 
@@ -302,14 +342,39 @@ python -m altair_post projection
   half of the differences between places it was not trained on. The explorer's What if mode reads
   its precomputed changes.
 
+## Ground transect (`transect`)
+
+The team reads air temperature and humidity at about 1.5 m at fixed stops on reclaimed land,
+older inland land, the waterfront and vegetated sites. Put `transect.csv` in the run folder
+(columns `time_utc, lat, lon, site_type, temp_c, rh_pct, surface_ir_c, instrument, note`;
+`site_type` is `reclaimed`, `original`, `waterfront` or `vegetated`). The stage samples the
+Landsat surface temperature and relative heat (Aug to Oct and December, recent epoch) at each stop,
+the same way as `thermal-link`, and gives medians per site type. Stops closer than one thermal pixel
+(about 100 m) share one satellite value and are not counted as independent. With fewer than 3 stops
+of a type, stops are listed one by one with no interval. The explorer shows them as points in Heat
+mode: "air at 1.5 m" beside "ground surface at about 10:30". Different quantities; neither
+validates the other. The scorecard row G1 is ours, not a competition criterion.
+
 ## Ground readings
 
 The CanSat's own readings are used as our own evidence, not as a climate record. Before release
 and after landing the can is still, so the median of each still period is reported for
 temperature (BMP180, air inside the can) and humidity (DHT11), with the sensor's stated accuracy.
-A period with no readings says `not measured`. `thermal-link` puts these beside the Landsat
-surface temperature at the drop site; this needs a known position (georeferenced photo, GPS fix,
-or a confirmed tower position in `config.yaml`).
+A period with no readings says `not measured`. Dew point (Magnus formula) is
+given for each still period, from the temperature and humidity medians only.
+
+The flight log takes a `references:` list, one entry per handheld reading (tower top before
+release, landing spot after), each compared on its own row. The older single `reference_*` fields
+still work.
+
+A raw air-against-height trace of the descent is drawn only when `settle-test` has measured the
+thermometer's time constant (saved to `outputs/tables/settle_test.json`) and it is under a third of
+the measured descent. It is labelled "includes sensor lag"; no lapse rate is taken from it.
+Otherwise the environment report says why it is not shown.
+
+`thermal-link` puts these beside the Landsat surface temperature at the drop site; this needs a
+known position: a georeferenced photo or a confirmed tower position in `config.yaml`. The CanSat
+carries no GPS (its latitude and longitude fields are always 0).
 
 ## To consider later
 
