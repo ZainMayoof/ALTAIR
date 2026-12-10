@@ -526,13 +526,36 @@ def h2_finding(config, run_id):
                           "not judged yet. Present day only.")
 
 
+# What decision each finding can inform. Shown under the finding only when it is measured:
+# a "not measured" finding informs nothing.
+INFORMS = {
+    "h1_water": "Where the coast moved seaward: where coastal checks are needed before more building.",
+    "h1_developed": "Where the coast moved seaward: where coastal checks are needed before more building.",
+    "heat_reclaimed": "Heat on reclaimed land against land that stayed land: which surface materials "
+                      "and how much shading to choose.",
+    "heat_december": "Heat on reclaimed land in the cool season too: which surface materials and "
+                     "how much shading to choose.",
+    "vegetation_check": "Where planting is most likely to cool the ground.",
+    "control_noise": "How much of the change could be method error: read the other findings with it.",
+    "projection_reclaimed": "Where planning attention goes next. A trend only, not a plan.",
+    "projection_all_land": "Where planning attention goes next. A trend only, not a plan.",
+    "heat_model": "Comparing design options in What if. It does not promise a temperature.",
+}
+
+
+def with_informs(row):
+    """Add the optional 'informs' text to a measured finding."""
+    row["informs"] = INFORMS.get(row["id"]) if row["status"] != "not measured" else None
+    return row
+
+
 def write_findings(out, config, summary, run_id):
     tables = config["paths"]["tables"] / "satellite"
     primary = summary["primary_method"]
     rows = [*h1_findings(tables, summary), *heat_findings(tables), control_finding(tables, config),
             *projection_findings(tables), vegetation_finding(tables, primary),
             model_finding(config), h2_finding(config, run_id), accuracy_finding(tables, primary)]
-    out.json(f"{FOLDER}/findings.json", rows)
+    out.json(f"{FOLDER}/findings.json", [with_informs(row) for row in rows])
 
 
 # ---------------------------------------------------------------- geometry and copies

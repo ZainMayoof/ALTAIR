@@ -201,3 +201,11 @@ def test_h2_with_mixed_pixels_stays_not_measured_without_a_value(config):
     found = explorer_data.h2_finding(config, "RUN-1")
     assert found["status"] == "not measured" and found["value"] is None
     assert "28%" in found["caveat"]
+
+
+def test_informs_only_on_measured_findings():
+    from altair_post.explorer_data import with_informs
+    measured = with_informs({"id": "heat_reclaimed", "status": "supported"})
+    missing = with_informs({"id": "heat_reclaimed", "status": "not measured"})
+    assert "surface materials" in measured["informs"] and missing["informs"] is None
+    assert with_informs({"id": "accuracy", "status": "measured"})["informs"] is None

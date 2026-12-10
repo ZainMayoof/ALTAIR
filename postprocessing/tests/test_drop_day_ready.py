@@ -212,3 +212,24 @@ def test_pack_refuses_without_an_export(config):
     from altair_post.pack import pack
     with pytest.raises(FileNotFoundError):
         pack(config)
+
+
+def test_dew_point_from_still_period_medians():
+    from altair_post.environment import dew_point, dew_point_rows
+    assert dew_point(25.0, 50.0) == pytest.approx(13.9, abs=0.1)
+    rows = [{"period": "after landing", "quantity": "temp_c", "status": "accepted", "median": 25.0},
+            {"period": "after landing", "quantity": "rh_pct", "status": "not steady", "median": np.nan}]
+    found = dew_point_rows(rows)
+    assert len(found) == 1 and found[0]["status"] == "not measured"
+
+
+@pytest.mark.parametrize("tau, allowed", [(None, False), (3.0, True), (8.0, False)])
+def test_air_profile_needs_a_fast_thermometer(config, tau, allowed):
+    from altair_post.environment import air_profile_decision
+    if tau is not None:
+        folder = config["paths"]["tables"]
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "settle_test.json").write_text(f'{{"quantities": {{"temp_c": {{"tau_s": {tau}}}}}}}')
+    flight = {"detected": True, "release_t_s": 100.0, "landing_t_s": 120.0}     # 20 s descent
+    found = air_profile_decision(flight, config)
+    assert found["allowed"] is allowed and found["reason"]

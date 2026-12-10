@@ -35,7 +35,7 @@ def run_pipeline(run_id, config, until=ORDER[-1]):
     results["table"] = table
     written.insert(0, ingest.write_table(table, info, config))
     if "environment" in wanted:
-        _, files = environment.run_environment(table, info, results["flight"], config)
+        results["environment"], files = environment.run_environment(table, info, results["flight"], config)
         written += files
     if "link" in wanted:
         results["link"], files = link.run_link(table, info, radio_log(info, config), config)

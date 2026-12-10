@@ -233,7 +233,8 @@ def flight_json(results):
             "descent_rate_ms": {k: rate[k] for k in ("value", "uncertainty", "n", "reason")},
             "packets_received": len(table) if info["source"] != "sd_log" else link["received"],
             "packet_delivery": {"value": link["value"], "reason": link["reason"]},
-            "notes": notes}
+            "notes": notes,
+            "air_profile": (results.get("environment") or {}).get("air_profile")}
 
 
 def telemetry(out, table):
@@ -463,6 +464,9 @@ def run_export(results, scorecard, config, twin=None):
         if (config["paths"]["runs"] / run_id / "SYNTHETIC.json").exists():
             kind = "synthetic"
         out.json("flight.json", flight_json(results))
+        profile = config["paths"]["figures"] / results["run_id"] / "air_profile.png"
+        if (results.get("environment") or {}).get("air_profile", {}).get("allowed") and profile.exists():
+            shutil.copy(profile, out.path("air_profile.png"))
         telemetry(out, results["table"])
         photos(out, config, results)
         mosaic_files(out, results)

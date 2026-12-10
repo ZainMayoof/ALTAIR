@@ -1,5 +1,6 @@
 """Temperature, humidity and pressure, ground baselines and NASA POWER context."""
 
+import json
 import math
 import re
 
@@ -230,7 +231,81 @@ def ground_windows(table, flight, config):
                          "std": found["std"], "slope_per_min": found["slope_per_min"],
                          "readings": found["readings"], "settle_s": settle,
                          "search_rise_c": rise})
+    rows += dew_point_rows(rows)
     return pd.DataFrame(rows, columns=WINDOW_COLUMNS)
+
+
+def dew_point(temp_c, rh_pct):
+    """Magnus formula (Alduchov and Eskridge 1996 constants), in °C."""
+    a, b = 17.625, 243.04
+    gamma = math.log(rh_pct / 100.0) + a * temp_c / (b + temp_c)
+    return b * gamma / (a - gamma)
+
+
+def dew_point_rows(rows):
+    """Dew point of each still period, from its temperature and humidity medians only."""
+    out = []
+    for period in dict.fromkeys(r["period"] for r in rows):
+        found = {r["quantity"]: r for r in rows if r["period"] == period}
+        t, h = found.get("temp_c"), found.get("rh_pct")
+        row = {"period": period, "quantity": "dew_point_c", "sensor": "derived (Magnus) from BMP180 and DHT11",
+               "status": "not measured", "reason": "", "flags": "", "window_start_s": np.nan,
+               "window_end_s": np.nan, "median": np.nan, "std": np.nan, "slope_per_min": np.nan,
+               "readings": 0, "settle_s": np.nan, "search_rise_c": np.nan}
+        if t and h and t["status"] == "accepted" and h["status"] == "accepted" and h["median"] > 0:
+            row.update(status="accepted", median=dew_point(t["median"], h["median"]),
+                       reason="from the still-period medians of temperature and humidity")
+        else:
+            row["reason"] = "needs accepted temperature and humidity windows"
+        out.append(row)
+    return out
+
+
+def load_settle_result(config):
+    """The last settle-test result (tables/settle_test.json), or None."""
+    path = config["paths"]["tables"] / "settle_test.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def air_profile_decision(flight, config):
+    """Whether a raw air-against-height trace may be shown for the descent.
+
+    Only when the bench test measured the temperature time constant and it is shorter than a
+    third of the measured descent: otherwise the trace would mostly show the sensor catching up.
+    """
+    out = {"allowed": False, "reason": None, "tau_s": None, "descent_s": None}
+    if not flight or not flight.get("detected") or flight.get("release_t_s") is None:
+        out["reason"] = "no descent detected"
+        return out
+    out["descent_s"] = float(flight["landing_t_s"] - flight["release_t_s"])
+    settle = load_settle_result(config)
+    tau = ((settle or {}).get("quantities", {}).get("temp_c") or {}).get("tau_s")
+    if tau is None:
+        out["reason"] = "the thermometer's time constant is not measured (run settle-test on a bench recording)"
+        return out
+    out["tau_s"] = float(tau)
+    if tau >= out["descent_s"] / 3:
+        out["reason"] = (f"the thermometer needs about {tau:.0f} s to respond, not short against the "
+                         f"{out['descent_s']:.0f} s descent (limit: a third of it)")
+        return out
+    out.update(allowed=True, reason=f"time constant {tau:.1f} s is under a third of the {out['descent_s']:.0f} s descent")
+    return out
+
+
+def air_profile_figure(table, info, flight):
+    part = table[table["phase"] == "descent"].dropna(subset=["height_m"])
+    fig, axes = plt.subplots(1, 2, figsize=(7, 4), sharey=True)
+    for ax, (column, label, colour) in zip(axes, [("temp_c", "temperature in the can (°C)", "#d55e00"),
+                                                  ("rh_pct", "relative humidity (%)", "#0072b2")]):
+        if part[column].notna().any():
+            ax.plot(part[column], part["height_m"], "o-", color=colour, markersize=3, linewidth=0.8)
+        else:
+            ax.text(0.5, 0.5, "not measured", ha="center", transform=ax.transAxes)
+        ax.set_xlabel(label)
+    axes[0].set_ylabel("height above landing point (m)")
+    fig.suptitle(f"Run {info['run_id']}: raw readings during the descent (includes sensor lag)", fontsize=10)
+    fig.tight_layout()
+    return fig
 
 
 WINDOW_COLUMNS = ["period", "quantity", "sensor", "status", "reason", "flags", "window_start_s",
@@ -503,9 +578,17 @@ def run_environment(table, info, flight, config):
         lines += [f"- {k}: {'not measured' if v is None else v}" for k, v in context.items()]
     lines += ["", "The DHT11 is slow and inaccurate and the expected temperature change over a "
               "tower drop is under 1 °C.", ""]
+    profile = air_profile_decision(flight, config)
+    lines += ["## Air against height during the descent", ""]
+    if profile["allowed"]:
+        recorder.figure(air_profile_figure(table, info, flight), "figures", run, "air_profile.png")
+        lines += [f"- Shown in air_profile.png, raw and labelled \"includes sensor lag\": {profile['reason']}.",
+                  "- No lapse rate and no finding are taken from it.", ""]
+    else:
+        lines += [f"- Not shown: {profile['reason']}.", ""]
     recorder.text("\n".join(lines), "tables", run, "environment.md")
     return {"baselines": table_baselines, "windows": windows, "comparisons": comparisons,
-            "power": context}, recorder.written
+            "power": context, "air_profile": profile}, recorder.written
 
 
 # ---------------------------------------------------------------- bench test of the settle time
@@ -541,7 +624,7 @@ def settle_test(run_id, config):
         return "no step: the run has no UTC clock to match step_time_utc"
     since = (table["time_utc"] - pd.to_datetime(step, utc=True)).dt.total_seconds()
     lines = [f"settle test, run {run_id}, step at {step}"]
-    suggestions = []
+    suggestions, fitted = [], {}
     for quantity in GROUND_QUANTITIES:
         pick = (since >= 0) & (since <= settings["fit_max_s"]) & table[quantity].notna()
         name = f"{quantity} ({SENSORS[quantity]})"
@@ -554,6 +637,8 @@ def settle_test(run_id, config):
             lines.append(f"- {name}: the fit failed")
             continue
         tau, error = found
+        fitted[quantity] = {"tau_s": float(tau), "error_s": None if error is None else float(error),
+                            "readings": int(pick.sum())}
         settle = 5 * math.ceil(4 * tau / 5)
         suggestions.append(settle)
         lines.append(f"- {name}: tau {tau:.1f} s"
@@ -562,4 +647,9 @@ def settle_test(run_id, config):
     if suggestions:
         lines.append(f"suggestion: environment.ground_window.settle_s: {max(suggestions)} "
                      "(the slower sensor). config.yaml was not changed.")
+    if fitted:
+        recorder = Recorder(config, info["inputs"], {"settle_test": settings})
+        recorder.json({"run_id": run_id, "step_time_utc": str(step), "quantities": fitted},
+                      "tables", "settle_test.json")
+        lines.append(f"wrote {config['paths']['tables'] / 'settle_test.json'} (read by the environment stage)")
     return "\n".join(lines)

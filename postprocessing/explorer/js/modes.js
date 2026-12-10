@@ -555,7 +555,7 @@ const drop = {
         `Rings: where 90% of modelled landings fall for a ${landing.heights.join(", ")} m release ` +
         `(December wind, ${landing.spots} model runs). Where it may land, not where it landed.`));
     }
-    out.push(groundBlock(data), referenceBlock(data), linkBlock(data));
+    out.push(groundBlock(data), referenceBlock(data), profileBlock(data), linkBlock(data));
     // The chart needs its final size, so draw it after the column is on screen.
     requestAnimationFrame(() => drawDropChart(app, chartBox, readout, photo, telemetry, dropped));
     return out;
@@ -746,9 +746,19 @@ function groundBlock(data) {
   const table = data.tables.environment_windows;
   if (!table) return el("p", { class: "quiet" }, "Ground readings: not measured.");
   return el("div", {}, el("h3", {}, "Ground readings"),
-    rows(table.map(r => [`${r.period}, ${r.quantity === "temp_c" ? "temperature" : r.quantity === "rh_pct" ? "humidity" : r.quantity}`,
+    rows(table.map(r => [`${r.period}, ${r.quantity === "temp_c" ? "temperature" : r.quantity === "rh_pct" ? "humidity" : r.quantity === "dew_point_c" ? "dew point" : r.quantity}`,
                          r.status === "accepted" ? show(r.median, r.quantity === "rh_pct" ? "%" : "°C") : r.status,
                          `${r.sensor}${r.reason ? ": " + r.reason : ""}`])));
+}
+
+// Raw air readings against height during the fall, only when the thermometer is fast enough.
+function profileBlock(data) {
+  const p = data.flight?.air_profile;
+  if (!p || data.flight?.flight_detected !== true) return null;
+  if (!p.allowed) return el("p", { class: "quiet" }, `Air against height: not shown, ${p.reason}.`);
+  return el("figure", { class: "photo" },
+    el("img", { src: data.root + "air_profile.png", alt: "air in the can against height" }),
+    el("figcaption", {}, "Air in the can against height during the fall: includes sensor lag. No lapse rate is taken from it."));
 }
 
 // Each handheld reference reading (tower top, landing spot) against the can's still-period reading.
@@ -816,6 +826,7 @@ const evidence = {
           proofLayer ? el("span", { class: "on-map" }, `On the map: ${proofLayer.title}. `) : "",
           range(f.low, f.high, f.unit || "") ? `95% range ${range(f.low, f.high, f.unit || "")}. ` : "",
           f.caveat || "", f.evidence ? el("span", { class: "file" }, ` (${f.evidence})`) : ""));
+        if (f.informs && f.status !== "not measured") item.append(el("p", { class: "informs" }, `Informs: ${f.informs}`));
         const key = legend(proofLayer);
         if (key) item.append(key);
       }

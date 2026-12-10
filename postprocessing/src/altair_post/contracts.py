@@ -87,6 +87,7 @@ MAP_KEYS = ["id", "file", "kind", "aoi", "epoch", "epoch_label", "sensor", "scen
 
 FINDING_STATUSES = ["supported", "not supported", "not measured", "unreliable", "measured"]
 FINDING_KEYS = ["id", "title", "value", "unit", "low", "high", "status", "evidence", "caveat"]
+# Optional: "informs", the decision a measured finding can inform (null when not measured).
 FINDING_IDS = ["h1_water", "h1_developed", "heat_reclaimed", "heat_december", "control_noise",
                "projection_reclaimed", "projection_all_land", "vegetation_check", "h2_cansat",
                "accuracy"]
