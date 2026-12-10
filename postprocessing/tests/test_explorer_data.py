@@ -209,3 +209,17 @@ def test_informs_only_on_measured_findings():
     missing = with_informs({"id": "heat_reclaimed", "status": "not measured"})
     assert "surface materials" in measured["informs"] and missing["informs"] is None
     assert with_informs({"id": "accuracy", "status": "measured"})["informs"] is None
+
+
+def test_priority_map_marks_thirds_of_reclaimed_land_only():
+    """SYNTHETIC: 9 reclaimed pixels with heat 1 to 9, one non-reclaimed hot pixel."""
+    import numpy as np
+    from altair_post.explorer_data import priority_map
+    relative = np.array([[1, 2, 3, 4, 5, 6, 7, 8, 9, 50]], float)
+    reclaimed = np.array([[1] * 9 + [0]], np.uint8)
+    found, details = priority_map(reclaimed, relative)
+    assert found[0, 9] == 0                                      # not reclaimed: never marked
+    assert (found[0, 6:9] == 1).all() and (found[0, 0:3] == 2).all()
+    assert details["pixels_look_here_first"] == 3 and details["pixels_benchmark"] == 3
+    assert details["pixels_neither"] == 3
+    assert priority_map(reclaimed[:, :2], relative)[0] is None

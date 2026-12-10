@@ -300,6 +300,7 @@ const heat = {
     const pick = epoch => findLayer(data, { group, season: state.season, epoch });
     const markers = (data.tables.transect_stops || []).filter(r => r.lat != null && r.lon != null)
       .map(r => ({ lat: r.lat, lon: r.lon, label: `${r.site_type}: air ${show(r.temp_c, "°C")}` }));
+    if (group === "priority") return { left: findLayer(data, { group: "priority" }), markers };
     return { left: pick("before"), right: pick("after"), swipe: { left: "then", right: "now" }, markers };
   },
   side(app) {
@@ -308,9 +309,14 @@ const heat = {
     const out = [...heading("Surface heat", "How much hotter is the ground where the water used to be?"),
       choice([["aug_oct", "August–October"], ["december", "December"]], state.season,
              v => { state.season = v; redraw(); }),
-      choice([["heat", "Surface °C"], ["relative_heat", "Above open water"]], state.measure,
+      choice([["heat", "Surface °C"], ["relative_heat", "Above open water"],
+              ...(findLayer(data, { group: "priority" }) ? [["priority", "Where to look first"]] : [])], state.measure,
              v => { state.measure = v; redraw(); }),
-      legend(findLayer(data, { group: state.measure, season: state.season, epoch: "after" }))];
+      legend(state.measure === "priority" ? findLayer(data, { group: "priority" })
+             : findLayer(data, { group: state.measure, season: state.season, epoch: "after" }))];
+    if (state.measure === "priority") {
+      out.push(el("p", { class: "quiet" }, "Reclaimed land only, Aug–Oct, recent years. Hottest third: look here first. Coolest third: a benchmark of what reclaimed land can be. One indicator, surface heat; not a score and not a plan."));
+    }
     out.push(classTemperatures(data, state.season), transitionBlock(data, state.season));
     out.push(transectBlock(data, state.season));
     out.push(el("p", { class: "quiet" }, "Landsat land surface at about 10:30 local time. Not air temperature."));

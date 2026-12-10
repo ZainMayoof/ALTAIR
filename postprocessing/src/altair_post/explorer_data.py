@@ -201,6 +201,49 @@ def load_maps(config, summary):
     return found
 
 
+PRIORITY_COLOURS = {1: "#d55e00", 2: "#0072b2"}
+
+
+def priority_map(reclaimed, relative):
+    """1 = reclaimed and in the hottest third, 2 = reclaimed and in the coolest third, 0 = neither.
+
+    Thirds are taken over reclaimed pixels with a relative-heat value, recent epoch, Aug to Oct.
+    One indicator only: no combined score. Returns (map, details) or (None, reason).
+    """
+    if reclaimed.shape != relative.shape:
+        return None, "reclaimed and heat maps are on different grids"
+    inside = reclaimed.astype(bool) & np.isfinite(relative)
+    if inside.sum() < 3:
+        return None, "fewer than 3 reclaimed pixels with a heat value"
+    cool, hot = np.percentile(relative[inside], [100 / 3, 200 / 3])
+    found = np.zeros(relative.shape, np.uint8)
+    found[inside & (relative >= hot)] = 1
+    found[inside & (relative <= cool)] = 2
+    details = {"indicator": "relative heat (surface °C above open water), Aug-Oct, recent epoch",
+               "pixels_reclaimed_with_value": int(inside.sum()),
+               "threshold_coolest_third_c": float(cool), "threshold_hottest_third_c": float(hot),
+               "pixels_look_here_first": int((found == 1).sum()),
+               "pixels_benchmark": int((found == 2).sum()),
+               "pixels_neither": int(inside.sum() - (found > 0).sum())}
+    return found, details
+
+
+def priority_layer(out, layers, maps, label):
+    if "reclaimed" not in maps or "relative_aug_oct_after" not in maps:
+        return
+    found, details = priority_map(maps["reclaimed"], maps["relative_aug_oct_after"])
+    if found is None:
+        return
+    layers.add("priority_aug_oct_after", "heat", "priority", f"Reclaimed land: where to look first, Aug–Oct {label['after']}",
+               {"type": "categorical", "items": [
+                   {"value": 1, "label": "look here first (hottest third of reclaimed land)", "colour": PRIORITY_COLOURS[1]},
+                   {"value": 2, "label": "benchmark (coolest third of reclaimed land)", "colour": PRIORITY_COLOURS[2]}]},
+               "Landsat relative heat on reclaimed pixels, thirds by percentile",
+               lambda p: categorical_png(p, found, PRIORITY_COLOURS), epoch="after", season="aug_oct",
+               caveat="One indicator only, surface heat; not a combined score and not a plan.")
+    out.json(f"{FOLDER}/layers/priority_aug_oct_after.meta.json", details)
+
+
 def write_layers(out, config, summary, maps, grid):
     layers = Layers(out, grid)
     epochs = summary["epochs"]
@@ -289,6 +332,8 @@ def write_layers(out, config, summary, maps, grid):
                        lambda p, d=difference: continuous_png(p, d, -15, 15, DIVERGING),
                        season=season,
                        caveat="Part of the change everywhere is sensor and weather: compare with land that stayed land.")
+
+    priority_layer(out, layers, maps, label)
 
     low, high = limits["aug_oct"]
     for year, values in zip(maps.get("heat_years", []), maps.get("heat_yearly", [])):
