@@ -11,7 +11,8 @@ RUN_STAGES = ["ingest", "qc", "flight", "environment", "link", "images", "surfac
 SATELLITE_STAGES = ["satellite", "classify", "change", "index-check", "coast-check",
                     "thermal", "projection", "control-scan"]
 FINISH_STAGES = ["scorecard", "export", "all"]
-TOOLS = ["record", "label", "gcp", "lens", "blur-threshold", "settle-test", "explore", "add-run"]
+TOOLS = ["record", "label", "gcp", "lens", "blur-threshold", "settle-test", "explore", "add-run",
+         "readiness", "pack"]
 
 
 def parser():
@@ -103,6 +104,15 @@ def run_tool(args, config, p):
             p.error("'add-run' needs --run NAME and the drop's files, for example: "
                     "add-run --run DROP-1 export.zip photos/*.jpg")
         add_run(args.run, args.files, config)
+    elif args.stage == "readiness":
+        from .readiness import readiness
+        text, ok = readiness(config, args.run)
+        print(text)
+        if not ok:
+            raise SystemExit(1)
+    elif args.stage == "pack":
+        from .pack import pack
+        print(f"wrote {pack(config)}\ncopy it to a USB stick; START_HERE.txt inside says how to open it offline")
     elif args.stage == "settle-test":
         if not args.run:
             p.error("'settle-test' needs --run")

@@ -177,3 +177,38 @@ def test_bad_transect_is_refused(config):
                      b"2026-12-11T07:30:00Z,26.2,50.5,beach,24,60,,x,\n")
     with pytest.raises(ValueError, match="site_type"):
         read_transect(bad, config)
+
+
+def test_readiness_blocks_without_satellite_outputs_and_names_the_level(config):
+    from altair_post.readiness import readiness
+    folder = config["paths"]["runs"] / "ONLY-LOG"
+    folder.mkdir(parents=True)
+    (folder / "flight_log.yaml").write_text("build: B\n")
+    text, ok = readiness(config, "ONLY-LOG")
+    assert not ok and "BLOCK satellite outputs" in text and "BLOCK outputs/dashboard" in text
+    assert "E: no usable telemetry" in text and "tower position" in text
+
+
+def test_readiness_finds_level_b(config):
+    from altair_post.readiness import run_level
+    unpack(config)
+    level, lines = run_level("MC-MAIN", config)
+    assert level == "B"
+    assert any("flight_log.yaml" in name and "missing" in detail for _, name, detail in lines)
+
+
+def test_cli_readiness_exits_non_zero_when_blocked(config, tmp_path):
+    from altair_post import cli
+    path = tmp_path / "config.yaml"
+    raw = yaml.safe_load((Path(__file__).parents[1] / "config.yaml").read_text())
+    raw["paths"] = {k: str(v) for k, v in config["paths"].items()}
+    path.write_text(yaml.safe_dump(raw))
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["readiness", "--config", str(path)])
+    assert stop.value.code == 1
+
+
+def test_pack_refuses_without_an_export(config):
+    from altair_post.pack import pack
+    with pytest.raises(FileNotFoundError):
+        pack(config)
