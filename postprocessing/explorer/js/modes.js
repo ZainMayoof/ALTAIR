@@ -298,7 +298,9 @@ const heat = {
     const { data, state } = app;
     const group = state.measure;
     const pick = epoch => findLayer(data, { group, season: state.season, epoch });
-    return { left: pick("before"), right: pick("after"), swipe: { left: "then", right: "now" } };
+    const markers = (data.tables.transect_stops || []).filter(r => r.lat != null && r.lon != null)
+      .map(r => ({ lat: r.lat, lon: r.lon, label: `${r.site_type}: air ${show(r.temp_c, "°C")}` }));
+    return { left: pick("before"), right: pick("after"), swipe: { left: "then", right: "now" }, markers };
   },
   side(app) {
     const { data, state } = app;
@@ -310,10 +312,26 @@ const heat = {
              v => { state.measure = v; redraw(); }),
       legend(findLayer(data, { group: state.measure, season: state.season, epoch: "after" }))];
     out.push(classTemperatures(data, state.season), transitionBlock(data, state.season));
+    out.push(transectBlock(data, state.season));
     out.push(el("p", { class: "quiet" }, "Landsat land surface at about 10:30 local time. Not air temperature."));
     return out;
   },
 };
+
+// The team's own ground stops, beside the satellite surface at the same place.
+function transectBlock(data, season) {
+  const stops = data.tables.transect_stops;
+  if (!stops || !stops.length) return el("p", { class: "quiet" }, "Ground transect: not measured.");
+  const key = season === "december" ? "lst_december_c" : "lst_aug_oct_c";
+  return el("div", {}, el("h3", {}, "Our ground stops"),
+    el("div", { class: "columns" },
+      el("span", {}), el("span", { class: "head" }, "air at 1.5 m"),
+      el("span", { class: "head" }, "ground surface at about 10:30"),
+      stops.flatMap(r => [el("span", { class: "name", title: r.note || null }, r.site_type),
+                          el("span", {}, show(r.temp_c, "°C")),
+                          el("span", { title: r[`satellite_note_${season}`] || null }, show(r[key], "°C"))])),
+    el("p", { class: "quiet" }, "Air read by hand; ground surface from Landsat, a median over many days. Different things, side by side."));
+}
 
 function classTemperatures(data, season) {
   const table = data.tables.thermal_class_summary;
@@ -507,8 +525,11 @@ const drop = {
     const dropped = f.flight_detected === true;
     const day = (f.start_utc || "").slice(0, 10);
     if (adding.open) return [addBlock(app)];
-    const out = heading(dropped ? "The drop" : "Ground test, no drop",
-                        dropped ? `Run ${f.run_id}, ${day}` : `Run ${f.run_id || "not recorded"}, ${day}. No release was detected.`);
+    const noTelemetry = f.kind === "no_telemetry";
+    const out = heading(dropped ? "The drop" : noTelemetry ? "No telemetry came back" : "Ground test, no drop",
+                        dropped ? `Run ${f.run_id}, ${day}`
+                        : noTelemetry ? `Run ${f.run_id}. Height, descent and in-can readings: not measured. Satellite results and ground stops still stand.`
+                        : `Run ${f.run_id || "not recorded"}, ${day}. No release was detected.`);
     const telemetry = data.tables.telemetry || [];
     // SVG elements need the SVG namespace, so this one is not made with el().
     const chartBox = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -534,7 +555,7 @@ const drop = {
         `Rings: where 90% of modelled landings fall for a ${landing.heights.join(", ")} m release ` +
         `(December wind, ${landing.spots} model runs). Where it may land, not where it landed.`));
     }
-    out.push(groundBlock(data), linkBlock(data));
+    out.push(groundBlock(data), referenceBlock(data), linkBlock(data));
     // The chart needs its final size, so draw it after the column is on screen.
     requestAnimationFrame(() => drawDropChart(app, chartBox, readout, photo, telemetry, dropped));
     return out;
@@ -728,6 +749,17 @@ function groundBlock(data) {
     rows(table.map(r => [`${r.period}, ${r.quantity === "temp_c" ? "temperature" : r.quantity === "rh_pct" ? "humidity" : r.quantity}`,
                          r.status === "accepted" ? show(r.median, r.quantity === "rh_pct" ? "%" : "°C") : r.status,
                          `${r.sensor}${r.reason ? ": " + r.reason : ""}`])));
+}
+
+// Each handheld reference reading (tower top, landing spot) against the can's still-period reading.
+function referenceBlock(data) {
+  const table = (data.tables.environment_comparison || []).filter(r => (r.comparison || "").startsWith("CanSat minus reference"));
+  if (!table.length) return null;
+  const name = r => `${r.comparison.replace("CanSat minus ", "")}, ${r.quantity === "temp_c" ? "temperature" : "humidity"}`;
+  return el("div", {}, el("h3", {}, "Against the handheld reference"),
+    rows(table.map(r => [name(r),
+      r.difference != null ? `${show(r.difference, r.quantity === "rh_pct" ? "%" : "°C")} (${r.verdict})` : r.verdict,
+      r.reason || null])));
 }
 
 function linkBlock(data) {

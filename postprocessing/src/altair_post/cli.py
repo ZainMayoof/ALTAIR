@@ -7,7 +7,7 @@ from pathlib import Path
 from .config import load_config
 
 RUN_STAGES = ["ingest", "qc", "flight", "environment", "link", "images", "surfaces",
-              "scales", "thermal-link", "mosaic", "twin-descent", "twin-landing"]
+              "scales", "thermal-link", "transect", "mosaic", "twin-descent", "twin-landing"]
 SATELLITE_STAGES = ["satellite", "classify", "change", "index-check", "coast-check",
                     "thermal", "projection", "control-scan"]
 FINISH_STAGES = ["scorecard", "export", "all"]
@@ -61,8 +61,10 @@ def add_run(run_id, paths, config):
             continue
         print(f"  {path.name}: {intake.KINDS[kind]}")
         uploads.append((kind, path.name, data))
-    if not any(kind in ("mission_zip", "telemetry", "sd_log", "serial") for kind, _, _ in uploads):
-        raise SystemExit("a run needs telemetry: the Mission Control ZIP or CSV, the SD log or the serial lines")
+    if not any(kind in ("mission_zip", "telemetry", "sd_log", "serial", "flight_log", "transect")
+               for kind, _, _ in uploads):
+        raise SystemExit("a run needs telemetry (the Mission Control ZIP or CSV, the SD log or the serial "
+                         "lines), or at least flight_log.yaml or transect.csv when no telemetry came back")
     try:
         folder = intake.save_run(run_id, uploads, config)
     except ValueError as error:

@@ -518,11 +518,12 @@ def h2_finding(config, run_id):
     if not pixels:
         return finding("h2_cansat", title, caveat="not measured: no Sentinel-2 pixel covered")
     mixed = (table["share_mixed"] * table["pixels"]).sum() / pixels
-    return finding("h2_cansat", title, 100 * mixed, "% of 10 m pixels mixed",
-                   status="not measured",
-                   evidence="comparison/purity_summary_sentinel2.csv",
-                   caveat=f"Share of mixed pixels under the photos ({int(pixels)} Sentinel-2 pixels); "
-                          "whether Sentinel-2 misses them is judged in the comparison stage. Present day only.")
+    # Mixed pixels show that mixing exists, not that Sentinel-2 misses it, so H2 itself
+    # stays "not measured"; the share is given in words only.
+    return finding("h2_cansat", title, evidence="comparison/purity_summary_sentinel2.csv",
+                   caveat=f"not measured: {100 * mixed:.0f}% of the {int(pixels)} Sentinel-2 pixels under "
+                          "the photos hold more than one surface, but whether Sentinel-2 misses them is "
+                          "not judged yet. Present day only.")
 
 
 def write_findings(out, config, summary, run_id):
@@ -576,7 +577,8 @@ def write_control(out, config):
 SATELLITE_COPIES = ["thermal_class_summary.csv", "thermal_transitions.csv", "thermal_yearly.csv",
                     "projection_shares.csv", "twin_coast_model.csv", "twin_coast_scenarios.csv",
                     "control_change.csv", "control_scan.csv"]
-RUN_COPIES = ["environment_windows.csv", "environment_comparison.csv", "thermal_link.csv"]
+RUN_COPIES = ["environment_windows.csv", "environment_comparison.csv", "thermal_link.csv",
+              "transect_stops.csv"]
 
 
 def copy_tables(out, config, run_id):

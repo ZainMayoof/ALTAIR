@@ -8,6 +8,7 @@ import json
 import re
 import shutil
 from datetime import datetime, timezone
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -218,7 +219,8 @@ def flight_json(results):
     table, flight, info = results["table"], results["flight"], results["info"]
     link = results["link"]
     rate = flight["descent_rate"]
-    kind = info["flight_log"].get("kind") or ("drop" if flight["detected"] else "ground_test")
+    kind = info["flight_log"].get("kind") or ("drop" if flight["detected"] else
+                                              "no_telemetry" if info["source"] == "none" else "ground_test")
     notes = list(flight["notes"])
     if flight["detected"] is None:
         notes.append("whether this run contains a drop could not be measured")
@@ -248,9 +250,41 @@ def resized(image, width):
                       interpolation=cv2.INTER_AREA)
 
 
+def radio_thumbnails(out, config, results):
+    """When no camera photo came back, the radio thumbnails stand in for them in images.json.
+
+    Only thumbnails with a time from the camera counter are listed; they are not screened
+    (too small for the blur test) and are marked with time_source camera_counter_step.
+    """
+    thumbs = results["images"].get("thumbnails")
+    if thumbs is None or thumbs.empty:
+        return
+    folder = config["paths"]["runs"] / results["run_id"] / config["ingest"]["thumbnails_dir"]
+    entries = []
+    for row in thumbs.to_dict("records"):
+        if not row["time_utc"]:
+            continue
+        picture = cv2.imread(str(folder / row["file"]))
+        if picture is None:
+            continue
+        name = f"thumbs/radio_{Path(row['file']).stem}.jpg"
+        write_png(out.path(name), picture)
+        entry = {k: None for k in C.IMAGE_KEYS}
+        entry.update({"file": name, "thumb": name, "time_utc": row["time_utc"],
+                      "time_source": row["time_source"],
+                      "time_uncertainty_s": row["time_uncertainty_s"],
+                      "height_m": row["height_m"], "height_uncertainty_m": row["height_uncertainty_m"],
+                      "low_contrast": False, "kept": True, "thumbnail_received": True})
+        entries.append(entry)
+    if entries:
+        entries.sort(key=lambda e: e["time_utc"])
+        out.json("images.json", entries)
+
+
 def photos(out, config, results):
     images = results["images"]
     if not images["paths"]:
+        radio_thumbnails(out, config, results)
         return
     entries = []
     for path, row in zip(images["paths"], images["index"].to_dict("records")):

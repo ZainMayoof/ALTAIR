@@ -1,11 +1,11 @@
 """Run the stages for one run folder, in order."""
 
 from . import (environment, flight, georef, images, ingest, link, mosaic, qc, scales, surfaces,
-               thermal_link)
+               thermal_link, transect)
 from .twin import descent, landing
 
 ORDER = ["ingest", "qc", "flight", "environment", "link", "images", "surfaces",
-         "scales", "thermal-link", "mosaic", "twin-descent", "twin-landing"]
+         "scales", "thermal-link", "transect", "mosaic", "twin-descent", "twin-landing"]
 
 
 def radio_log(info, config):
@@ -53,6 +53,9 @@ def run_pipeline(run_id, config, until=ORDER[-1]):
         results["thermal_link"], files = thermal_link.run_thermal_link(
             table, info, results["flight"], results.get("scales"), config)
         written += files
+    if "transect" in wanted:
+        results["transect"], files = transect.run_transect(info, config)
+        written += files
     if "mosaic" in wanted:
         results["mosaic"], files = mosaic.run_mosaic(results["images"], results["surfaces"], info, config)
         written += files
@@ -80,6 +83,9 @@ def save_image_index(results, config):
     run = results["run_id"]
     recorder.table(index, "processed", run, "image_index.csv")
     recorder.table(index, "tables", run, "image_index.csv")
+    thumbs = images_result.get("thumbnails")
+    if thumbs is not None and len(thumbs):
+        recorder.table(thumbs, "tables", run, "thumbnail_index.csv")
     rate = images_result["rate"]
     value = (f"not measured ({rate['reason']})" if rate["value"] is None
              else f"{rate['value']:.2f} images/s ({rate['count']} during descent)")
@@ -91,6 +97,10 @@ def save_image_index(results, config):
              f"- Sharpness threshold {config['images']['min_sharpness']} is provisional until "
              "set from test photos", ""]
     lines += [f"- rejected {r.file}: {r.reject_reason}" for r in reasons.itertuples()]
+    if thumbs is not None and len(thumbs):
+        timed = int((thumbs["time_utc"] != "").sum())
+        lines += ["", f"- Radio thumbnails: {len(thumbs)}; with a time from the camera counter: {timed}"]
+        lines += [f"- thumbnail {r.file}: {r.reason}" for r in thumbs.itertuples() if r.reason]
     if results.get("scales", {}).get("reason"):
         lines += ["", f"Cross-scale comparison: {results['scales']['reason']}"]
     recorder.text("\n".join(lines) + "\n", "tables", run, "images.md")

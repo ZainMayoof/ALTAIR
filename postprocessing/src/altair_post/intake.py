@@ -37,6 +37,8 @@ KINDS = {
     "events": "Mission Control operator markers (events.json)",
     "raw_serial": "Mission Control raw serial log (kept, not read)",
     "thumbnail": "Thumbnail received over radio",
+    "camera_log": "SD camera log (metadata.csv from a MISSION_### folder)",
+    "transect": "Ground transect readings (CSV)",
 }
 
 
@@ -56,6 +58,10 @@ def guess_kind(name, data, config):
         if "manifest" in low:
             return "manifest"
         head = data[:400].decode("utf-8", errors="replace").lower()
+        if head.startswith("filename,boot_ms"):
+            return "camera_log"
+        if low == config["transect"]["file"] or head.startswith("time_utc,lat,lon,site_type"):
+            return "transect"
         return "sd_log" if head.startswith("time_ms") else "telemetry"
     if suffix in (".txt", ".log"):
         return "serial"
@@ -172,6 +178,15 @@ def _inspect(kind, name, data, config):
             raise ValueError("no line could be read as a telemetry packet in the firmware order "
                              f"({', '.join(fields)})")
         return f"{good} packets readable out of {len([t for t in text if t.strip()])} lines"
+    if kind == "camera_log":
+        frame = pd.read_csv(io.BytesIO(data))
+        if not {"filename", "boot_ms"} <= set(frame.columns):
+            raise ValueError("the camera log needs filename and boot_ms columns")
+        return f"{len(frame)} photos listed with the camera clock (not UTC)"
+    if kind == "transect":
+        from .transect import read_transect
+        frame = read_transect(io.BytesIO(data), config)
+        return f"{len(frame)} ground stops"
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / safe_name(name)
         path.write_bytes(data)
@@ -217,6 +232,10 @@ def target_name(kind, name, config):
         return Path(names["flight_log_file"])
     if kind == "manifest":
         return Path(config["images"]["manifest_file"])
+    if kind == "camera_log":
+        return Path(names["images_dir"]) / config["images"]["camera_log_file"]
+    if kind == "transect":
+        return Path(config["transect"]["file"])
     return Path(names["images_dir"]) / safe_name(name)
 
 

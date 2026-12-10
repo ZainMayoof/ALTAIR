@@ -18,7 +18,7 @@ from .provenance import write_meta
 
 # Extra columns kept after the contract columns. Empty if the source lacks them.
 EXTRA = ["battery_percent_raw", "lat_raw", "lon_raw", "radio_id", "heading_deg",
-         "image_count", "battery_v", "boot", "flight_ms", "flags", "images_failed"]
+         "image_count", "battery_v", "boot", "flight_ms", "flags", "images_failed", "camera_boot"]
 
 MISSION_CONTROL_NAMES = {
     "temperature": "temp_c", "humidity": "rh_pct", "pressure": "pressure_hpa",
@@ -28,7 +28,8 @@ MISSION_CONTROL_NAMES = {
     "batteryPercent": "battery_percent_raw", "packet_no": "packet_id",
 }
 # Export of our own Altair Mission Control (Altair_Mission_Control on the mission-control branch),
-# firmware v1.2. Columns follow protocol.py there. team is the CanSat id (9).
+# firmware v1.2. Columns follow protocol.py there. team is the CanSat id (TEAM_ID in the
+# firmware's Protocol.h); the id we expect is ingest.expected_radio_id in config.yaml.
 ALTAIR_NAMES = {
     "temperature": "temp_c", "humidity": "rh_pct", "pressure": "pressure_hpa",
     "altitude": "alt_firmware_m", "ax": "ax_g", "ay": "ay_g", "az": "az_g",
@@ -84,6 +85,7 @@ def read_altair_mission_control(path):
     raw = raw.drop_duplicates(subset=["boot", "sequence"]).sort_values(["received_at"], kind="stable")
     table = raw.rename(columns=ALTAIR_NAMES)
     table["time_utc"] = pd.to_datetime(table.pop("received_at"), unit="s", utc=True)
+    table["flight_ms"] = unwrap_ms(table["flight_ms"], table["boot"])
     boots = table["boot"].nunique()
     if boots == 1:
         table["t_rel_s"] = (table["flight_ms"] - table["flight_ms"].min()) / 1000.0
@@ -94,6 +96,36 @@ def read_altair_mission_control(path):
     table["packet_id"] = ids
     table.attrs["boots"] = boots
     return table
+
+
+def unwrap_ms(ms, boot):
+    """The onboard clock is a 32-bit millisecond count that wraps to 0 after about 49.7 days.
+
+    Within one boot a backward jump of more than half the range is a wrap, so 2**32 is added
+    from there on. A new boot starts its own count and is never joined to the last one.
+    """
+    ms = pd.to_numeric(ms, errors="coerce").astype(float)
+    out = ms.copy()
+    for _, part in ms.groupby(boot, sort=False):
+        wraps = (part.diff() < -2 ** 31).cumsum()
+        out.loc[part.index] = part + wraps * 2 ** 32
+    return out
+
+
+def radio_id_check(table, config):
+    """How many packets carry a CanSat id other than the one expected. Nothing is dropped."""
+    expected = config["ingest"].get("expected_radio_id")
+    ids = pd.to_numeric(table.get("radio_id"), errors="coerce") if "radio_id" in table else None
+    if ids is None or ids.isna().all():
+        return {"expected": expected, "seen": [], "other": None,
+                "note": "not measured: this source has no CanSat id"}
+    seen = sorted(int(i) for i in ids.dropna().unique())
+    if expected is None:
+        return {"expected": None, "seen": seen, "other": None,
+                "note": "not checked: ingest.expected_radio_id is not set"}
+    other = int((ids.notna() & (ids != expected)).sum())
+    return {"expected": int(expected), "seen": seen, "other": other,
+            "note": None if not other else f"{other} packets carry another id; kept, check the radio setup"}
 
 
 def read_telemetry_csv(path):
@@ -247,9 +279,15 @@ def load_run(run_id, config):
     elif serial:
         source, path = "serial_lines", serial
         table = read_serial(serial, names["serial_fields"], names["serial_pressure_hpa"])
+    elif any((folder / n).exists() for n in (names["flight_log_file"], config["transect"]["file"])):
+        # Fallback level E: the radio failed and the CanSat was lost. The run holds only the
+        # flight log and maybe a ground transect; every telemetry result is "not measured".
+        source, path = "none", None
+        table = pd.DataFrame({"time_utc": pd.Series([], dtype="datetime64[ns, UTC]")})
     else:
         raise FileNotFoundError(f"no telemetry file in {folder}")
-    inputs.insert(0, path)
+    if path is not None:
+        inputs.insert(0, path)
 
     session_images = session_packets = None
     session_path = folder / names["session_file"]
@@ -275,7 +313,9 @@ def load_run(run_id, config):
         "image_files": count_files(folder / names["images_dir"]),
         "thumbnail_files": count_files(folder / names["thumbnails_dir"]),
     }
-    return tidy(table, run_id, config["timezone"]), info
+    table = tidy(table, run_id, config["timezone"])
+    info["radio_id"] = radio_id_check(table, config)
+    return table, info
 
 
 def write_table(table, info, config):

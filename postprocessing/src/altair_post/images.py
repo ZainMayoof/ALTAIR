@@ -59,20 +59,50 @@ def from_manifest(path, manifest):
             float(row.get("time_uncertainty_s", np.nan)))
 
 
-def from_sync(path, info, config):
-    """flight_log camera_sync: a photo of a UTC clock and the camera's millisecond count."""
-    sync = info["flight_log"].get("camera_sync")
-    found = re.search(config["images"]["camera_ms_pattern"], path.stem)
-    if not sync or not found:
+def read_camera_log(folder, config):
+    """The SD camera's metadata.csv as {file name: boot_ms}, or None if there is none."""
+    path = folder / config["images"]["camera_log_file"]
+    if not path.exists():
         return None
-    offset = (int(found.group(1)) - float(sync["camera_ms"])) / 1000.0
+    log = pd.read_csv(path)
+    if not {"filename", "boot_ms"} <= set(log.columns):
+        return None
+    log = log.dropna(subset=["filename", "boot_ms"])
+    return {str(name).split("/")[-1]: float(ms) for name, ms in zip(log["filename"], log["boot_ms"])}
+
+
+def camera_ms(path, camera_log, config):
+    """The camera's millisecond count for this photo: from metadata.csv, else from the name."""
+    if camera_log and path.name in camera_log:
+        return camera_log[path.name]
+    found = re.search(config["images"]["camera_ms_pattern"], path.stem)
+    return int(found.group(1)) if found else None
+
+
+def from_sync(path, info, config, camera_log=None):
+    """flight_log camera_sync: a photo of a UTC clock and the camera's millisecond count.
+
+    The sync gives either camera_ms directly or file: the name of the clock photo, whose
+    count is then read from the camera's metadata.csv. Only valid within one camera power-on.
+    """
+    sync = info["flight_log"].get("camera_sync")
+    if not sync:
+        return None
+    ms = camera_ms(path, camera_log, config)
+    reference = sync.get("camera_ms")
+    if reference is None and sync.get("file") and camera_log:
+        reference = camera_log.get(str(sync["file"]))
+    if ms is None or reference is None:
+        return None
+    offset = (ms - float(reference)) / 1000.0
+    source = "camera log + clock photo" if camera_log and path.name in camera_log else "clock sync photo"
     return (pd.to_datetime(sync["utc"], utc=True) + pd.to_timedelta(offset, "s"),
-            "clock sync photo", float(sync.get("uncertainty_s", np.nan)))
+            source, float(sync.get("uncertainty_s", np.nan)))
 
 
-def capture_time(path, table, info, manifest, config):
+def capture_time(path, table, info, manifest, config, camera_log=None):
     return (from_sd_log(path, table, info, config) or from_filename(path, info, config)
-            or from_manifest(path, manifest) or from_sync(path, info, config))
+            or from_manifest(path, manifest) or from_sync(path, info, config, camera_log))
 
 
 def height_at(when, table, uncertainty_s, flight, config):
@@ -158,9 +188,10 @@ def build_index(table, info, flight, config):
     received = {p.stem for p in (folder / config["ingest"]["thumbnails_dir"]).glob("*")}
     have_thumbs = (folder / config["ingest"]["thumbnails_dir"]).is_dir()
     pointing = info["flight_log"].get("camera_pointing") or config["camera"]["pointing"]
+    camera_log = read_camera_log(folder / config["ingest"]["images_dir"], config)
     rows = []
     for path in paths:
-        timing = capture_time(path, table, info, manifest, config)
+        timing = capture_time(path, table, info, manifest, config, camera_log)
         when, source, uncertainty = timing or (pd.NaT, "none", np.nan)
         height, height_uncertainty = (height_at(when, table, uncertainty, flight, config)
                                       if timing else (np.nan, np.nan))
@@ -182,7 +213,63 @@ def build_index(table, info, flight, config):
             "georef_rmse_m": np.nan, "kept": not reason, "reject_reason": reason,
             "thumbnail_received": (path.stem in received) if have_thumbs else None})
     inputs = [*info["inputs"], *paths, *([manifest_path] if manifest is not None else [])]
+    if camera_log is not None:
+        inputs.append(folder / config["ingest"]["images_dir"] / config["images"]["camera_log_file"])
     return pd.DataFrame(rows, columns=COLUMNS), paths, inputs
+
+
+THUMBNAIL_COLUMNS = ["run_id", "file", "camera_boot", "image", "time_utc", "time_source",
+                     "time_uncertainty_s", "height_m", "height_uncertainty_m", "reason"]
+
+
+def thumbnail_time(boot, image, table):
+    """(time, uncertainty s) of the first packet of this camera boot whose saved-image count
+    reached this image number, or (None, reason). The image was saved between that packet and
+    the one before it, so the uncertainty is one packet interval.
+    """
+    if not {"camera_boot", "image_count"} <= set(table.columns):
+        return None, "not measured: telemetry has no camera counter"
+    same = table[pd.to_numeric(table["camera_boot"], errors="coerce") == boot]
+    same = same.dropna(subset=["time_utc"])
+    if same.empty:
+        return None, "not measured: camera boot in the file name not found in telemetry"
+    count = pd.to_numeric(same["image_count"], errors="coerce")
+    reached = same[count >= image]
+    if reached.empty:
+        return None, "not measured: telemetry never counted this image"
+    first = reached.index[0]
+    before = same.loc[:first].iloc[:-1]
+    if before.empty or not (pd.to_numeric(before["image_count"], errors="coerce") < image).any():
+        return None, "not measured: image already counted in the first packet of its boot"
+    gap = (same.loc[first, "time_utc"] - before["time_utc"].iloc[-1]).total_seconds()
+    return same.loc[first, "time_utc"], float(gap)
+
+
+def thumbnail_index(table, info, flight, config):
+    """Capture time and height of each radio thumbnail, from the telemetry camera counter."""
+    folder = config["paths"]["runs"] / info["run_id"] / config["ingest"]["thumbnails_dir"]
+    rows = []
+    for path in list_images(folder, config):
+        row = {"run_id": info["run_id"], "file": path.name, "camera_boot": None, "image": None,
+               "time_utc": "", "time_source": "none", "time_uncertainty_s": np.nan,
+               "height_m": np.nan, "height_uncertainty_m": np.nan, "reason": None}
+        found = re.match(config["images"]["thumbnail_name_pattern"], path.stem)
+        if not found:
+            row["reason"] = "not measured: name is not <camera boot>_<image>"
+            rows.append(row)
+            continue
+        row["camera_boot"], row["image"] = int(found.group(1)), int(found.group(2))
+        when, extra = thumbnail_time(row["camera_boot"], row["image"], table)
+        if when is None:
+            row["reason"] = extra
+        else:
+            height, spread = height_at(when, table, extra, flight, config)
+            row.update(time_utc=when.isoformat(timespec="milliseconds"),
+                       time_source="camera_counter_step", time_uncertainty_s=extra,
+                       height_m=height, height_uncertainty_m=spread,
+                       reason=None if np.isfinite(height) else "not measured: no height at that time")
+        rows.append(row)
+    return pd.DataFrame(rows, columns=THUMBNAIL_COLUMNS)
 
 
 def capture_rate(index, flight):
@@ -225,13 +312,15 @@ def contact_sheet(index, paths, info, config):
 
 def run_images(table, info, flight, config):
     index, paths, inputs = build_index(table, info, flight, config)
+    thumbnails = thumbnail_index(table, info, flight, config)
     rate = capture_rate(index, flight)
     recorder = Recorder(config, inputs, {"images": config["images"], "camera": config["camera"]})
     run = info["run_id"]
     if paths:
         recorder.figure(contact_sheet(index, paths, info, config),
                         "figures", run, "contact_sheet.png", dpi=90)
-    return {"index": index, "paths": paths, "rate": rate, "recorder": recorder}
+    return {"index": index, "paths": paths, "rate": rate, "recorder": recorder,
+            "thumbnails": thumbnails}
 
 
 def blur_threshold(sharp_folder, blurred_folder, config):

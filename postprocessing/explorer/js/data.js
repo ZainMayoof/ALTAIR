@@ -122,7 +122,7 @@ export async function loadAll() {
   const csvNames = ["area_timeseries", "projection_shares", "thermal_class_summary",
     "thermal_transitions", "telemetry", "environment_windows", "environment_comparison",
     "thermal_link", "scorecard", "accuracy", "control_change", "twin_coast_model",
-    "twin_landing_points"];
+    "twin_landing_points", "transect_stops"];
   const csvs = await Promise.all(csvNames.map(name => optionalCsv(root, name + ".csv")));
   const tables = Object.fromEntries(csvNames.map((name, i) => [name, csvs[i]]));
   await Promise.all(layers.map(async layer => { layer.image = await loadImage(root + layer.png); }));

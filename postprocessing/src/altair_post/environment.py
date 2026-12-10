@@ -335,8 +335,38 @@ def period_comparison(windows, config, quantity):
             "reason": SITE_NOTE}
 
 
+# Keys of one entry of the flight log's references: list, and the old single-reading key each maps to.
+ENTRY_KEYS = {"location": "reference_location", "time_utc": "reference_time_utc",
+              "temperature_c": "reference_temperature_c", "rh_pct": "reference_rh_pct",
+              "pressure_hpa": "reference_pressure_hpa", "instrument": "reference_instrument",
+              "accuracy_temp_c": "reference_accuracy_temp_c",
+              "accuracy_rh_pct": "reference_accuracy_rh_pct"}
+
+
+def reference_entries(log):
+    """[(label, readings in the old single-reading form)] for every reference reading.
+
+    The flight log may hold a list (references:, e.g. tower top and landing spot) or the
+    older single reference_* fields. Both are read; the list comes first.
+    """
+    entries = []
+    for number, entry in enumerate(log.get("references") or [], start=1):
+        flat = {old: (entry or {}).get(new) for new, old in ENTRY_KEYS.items()}
+        entries.append((f"reference {number} ({flat['reference_location'] or 'no location'})", flat))
+    if log.get("reference_temperature_c") is not None or log.get("reference_rh_pct") is not None \
+            or not entries:
+        entries.append((None, log))
+    return entries
+
+
 def ground_comparisons(windows, table, log, config):
-    rows = [reference_comparison(windows, table, log, config, q) for q in GROUND_QUANTITIES]
+    rows = []
+    for label, entry in reference_entries(log):
+        for q in GROUND_QUANTITIES:
+            found = reference_comparison(windows, table, entry, config, q)
+            if label:
+                found["comparison"] = f"CanSat minus {label}"
+            rows.append(found)
     rows += [period_comparison(windows, config, q) for q in GROUND_QUANTITIES]
     return pd.DataFrame(rows, columns=COMPARISON_COLUMNS)
 
@@ -457,12 +487,14 @@ def run_environment(table, info, flight, config):
               "## Pressure (3 s settle after landing, as used for height)", "",
               markdown_table(pressure, 2), "", "## Reference pressure", ""]
     key = "reference_pressure_hpa"
-    if log.get(key) is None or table["pressure_hpa"].isna().all():
-        lines.append(f"- {key}: not measured")
-    else:
-        value = pressure["median"].iloc[0]
-        lines.append(f"- {key}: reference {log[key]} hPa, CanSat ground {value:.2f} hPa, "
-                     f"difference {value - float(log[key]):+.2f} hPa")
+    for label, entry in reference_entries(log):
+        name = label or key
+        if entry.get(key) is None or table["pressure_hpa"].isna().all() or pressure.empty:
+            lines.append(f"- {name}: pressure not measured")
+        else:
+            value = pressure["median"].iloc[0]
+            lines.append(f"- {name}: reference {entry[key]} hPa, CanSat ground {value:.2f} hPa, "
+                         f"difference {value - float(entry[key]):+.2f} hPa")
     lines += ["", "## NASA POWER (context only; grid cell is tens of km wide)", ""]
     lines += [f"- {n}" for n in notes]
     if context is None:

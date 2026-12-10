@@ -87,6 +87,15 @@ def _count(value, reason):
     return f"not measured ({reason})" if value is None else str(value)
 
 
+def radio_id_text(check):
+    if not check:
+        return "not measured"
+    if check["note"] and check["other"] is None:
+        return check["note"]
+    seen = ", ".join(str(i) for i in check["seen"])
+    return f"expected {check['expected']}, seen {seen}" + (f" ({check['note']})" if check["note"] else "")
+
+
 def report_text(s, info, config, version):
     drop = s["drop"]
     if drop["detected"] is None:
@@ -109,7 +118,8 @@ def report_text(s, info, config, version):
         f"- Median interval: {_shown(s['median_interval_s'], '{:.3f}')} s",
         f"- Longest interval: {_shown(s['max_interval_s'], '{:.3f}')} s",
         f"- Gaps over {config['qc']['gap_s']} s: {_count(s['gaps'], 'no timestamps')}",
-        f"- Unreadable lines skipped: {info['skipped_lines']}", "",
+        f"- Unreadable lines skipped: {info['skipped_lines']}",
+        f"- CanSat id: {radio_id_text(info.get('radio_id'))}", "",
         "## Results", "",
         f"- Drop: {drop_text}",
         f"- Packet delivery: {s['delivery']['text']}",

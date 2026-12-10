@@ -97,7 +97,10 @@ def link_row(results, req, info):
     status = NOT_MET if False in parts else UNKNOWN if None in parts else MET
     shown = (f"packets {'not measured' if delivery['value'] is None else f'{delivery['value']:.0%}'}; "
              f"thumbnails {'not measured' if thumbs is None else thumbs}")
-    reason = "" if delivery["value"] is not None else delivery["reason"]
+    reasons = [] if delivery["value"] is not None else [delivery["reason"]]
+    if thumbs is None:
+        reasons.append("no thumbnails folder in the run (none received over radio)")
+    reason = "; ".join(reasons)
     return row(*title, status, shown, f"outputs/tables/{results['run_id']}/link.md", reason)
 
 
@@ -152,12 +155,29 @@ def descent_row(results, req, config):
                f"MCR parachute estimate is {mcr} m/s, which disagrees")
 
 
+def transect_row(results, config):
+    """Not a competition criterion: our own ground readings, the backup when the drop fails."""
+    types = config["transect"]["site_types"]
+    title = ("G1", "Ground transect (team readings)", f"air readings at stops of each site type ({', '.join(types)})")
+    found = results.get("transect")
+    if not found or found["status"] != "measured":
+        return row(*title, UNKNOWN, reason=(found or {}).get("reason") or "no run processed")
+    stops = found["stops"]
+    counts = stops.groupby("site_type").size()
+    covered = [t for t in types if counts.get(t, 0) > 0]
+    shown = "; ".join(f"{t} {int(counts.get(t, 0))}" for t in types)
+    return row(*title, judge(len(covered) == len(types)), f"stops per type: {shown}",
+               f"outputs/tables/{results['run_id']}/transect.md",
+               "" if len(covered) == len(types) else "some site types have no stop")
+
+
 def build(results, config):
     req = config["requirements"]
     info = results.get("info")
     rows = [*image_rows(results, req), thermal_row(req), environment_row(results, req),
             link_row(results, req, info), classification_row(results, req),
-            satellite_row(config, req), descent_row(results, req, config)]
+            satellite_row(config, req), descent_row(results, req, config),
+            transect_row(results, config)]
     return pd.DataFrame(rows, columns=CSV_COLUMNS["scorecard.csv"])
 
 

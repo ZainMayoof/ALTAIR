@@ -188,3 +188,16 @@ def test_explore_server_routes_and_refuses_escapes(tmp_path):
     assert resolve("/outputs/dashboard/a%20b.csv", app, data) == (data / "a b.csv").resolve()
     escaped = resolve("/data/../../secret.txt", app, data)
     assert escaped.name == "__outside__"
+
+
+def test_h2_with_mixed_pixels_stays_not_measured_without_a_value(config):
+    """SYNTHETIC purity table: mixing under the photos is not yet proof that Sentinel-2 misses it."""
+    import pandas as pd
+    from altair_post import explorer_data
+    folder = config["paths"]["tables"] / "RUN-1"
+    folder.mkdir(parents=True)
+    pd.DataFrame({"pixels": [10, 30], "share_mixed": [0.5, 0.2]}).to_csv(
+        folder / "purity_summary_sentinel2.csv", index=False)
+    found = explorer_data.h2_finding(config, "RUN-1")
+    assert found["status"] == "not measured" and found["value"] is None
+    assert "28%" in found["caveat"]
