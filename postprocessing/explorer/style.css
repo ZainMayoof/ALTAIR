@@ -164,7 +164,7 @@ body[data-mode="what_if"] #map { cursor: crosshair; }
 /* ---------------------------------------------------------- year ruler */
 
 .bottom { border-top: 1px solid var(--rule); padding: 0 var(--side) 0 0; }
-body:not([data-mode="then_now"]) .bottom { display: none; }
+body:not([data-mode="then_now"]):not([data-mode="drop"]) .bottom { display: none; }
 .ruler { width: 100%; height: 76px; display: block; cursor: pointer; touch-action: none; }
 .ruler-base { stroke: var(--ink); }
 .ruler-tick { stroke: var(--ink); stroke-width: 1.2; }
@@ -244,3 +244,6 @@ button.inline { color: var(--blue); text-decoration: underline; text-underline-o
 .chart-guide { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 4 3; }
 .chart-guide.slow { stroke: var(--blue); }
 .chart-guide-label { font: 9px var(--sans); fill: var(--ink-2); }
+.yearline { width: 100%; height: 120px; display: block; margin: 4px 0; }
+.yearline-line { fill: none; stroke: var(--blue); stroke-width: 1.6; }
+.yearline-dot { fill: var(--blue); }

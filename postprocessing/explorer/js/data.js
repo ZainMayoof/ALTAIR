@@ -77,6 +77,8 @@ export const NOT_MEASURED = -32768;
 
 function decodeDropHistory(raw) {
   if (raw && raw.ground && raw.ground.weights_u8) raw.ground.weights = decode(raw.ground.weights_u8, Uint8Array);
+  const hp = raw && raw.ground && raw.ground.heat_pixels;
+  if (hp) { hp.index = decode(hp.index_u32, Uint32Array); hp.values = decode(hp.values_cC_i16, Int16Array); }
   return raw;
 }
 

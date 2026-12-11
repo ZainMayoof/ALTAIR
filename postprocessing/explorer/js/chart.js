@@ -186,3 +186,39 @@ export function yearColumns(svg, years, classes) {
     svg.append(element("text", { x: at, y: height - 4, class: "chart-tick", "text-anchor": edge }, String(v)));
   });
 }
+
+// Values per year as a line, a gold cursor at the chosen year, and an optional gold dot
+// (e.g. the CanSat on drop day) at the right edge. points: [{year, value}]
+export function yearLine(svg, { points, year, unit, label, dot = null, dotLabel = "" }) {
+  const width = svg.clientWidth || 300, height = svg.clientHeight || 120;
+  const pad = { left: 36, right: dot == null ? 12 : 48, top: 18, bottom: 20 };
+  svg.replaceChildren();
+  const real = points.filter(p => p.value !== null && Number.isFinite(p.value));
+  if (real.length < 2) {
+    svg.append(element("text", { x: 0, y: 20, class: "chart-empty" }, `${label}: not measured`));
+    return;
+  }
+  const values = real.map(p => p.value).concat(dot == null ? [] : [dot]);
+  let low = Math.min(...values), high = Math.max(...values);
+  const margin = (high - low) * 0.1 || 1; low -= margin; high += margin;
+  const y0 = real[0].year, y1 = Math.max(real[real.length - 1].year, dot == null ? 0 : real[real.length - 1].year);
+  const x = v => pad.left + (v - y0) / Math.max(y1 - y0, 1) * (width - pad.left - pad.right);
+  const y = v => height - pad.bottom - (v - low) / (high - low) * (height - pad.top - pad.bottom);
+  svg.append(element("text", { x: 0, y: 11, class: "chart-label" }, label));
+  svg.append(element("line", { x1: pad.left, x2: width - pad.right, y1: height - pad.bottom, y2: height - pad.bottom, class: "chart-axis" }));
+  [low + margin, high - margin].forEach(v => svg.append(element("text", { x: pad.left - 5, y: y(v) + 4, class: "chart-tick", "text-anchor": "end" }, round(v))));
+  [y0, y1].forEach((v, i) => svg.append(element("text", { x: x(v), y: height - 5, class: "chart-tick", "text-anchor": i ? "end" : "start" }, String(v))));
+  // break the line where years are missing for more than 2 years
+  let d = "";
+  real.forEach((p, i) => { d += `${i && p.year - real[i - 1].year <= 2 ? "L" : "M"}${x(p.year).toFixed(1)},${y(p.value).toFixed(1)}`; });
+  svg.append(element("path", { d, class: "yearline-line" }));
+  real.forEach(p => svg.append(element("circle", { cx: x(p.year), cy: y(p.value), r: 1.8, class: "yearline-dot" })));
+  if (year >= y0 && year <= y1) svg.append(element("line", { x1: x(year), x2: x(year), y1: pad.top - 4, y2: height - pad.bottom, class: "chart-cursor" }));
+  if (dot != null) {
+    // The CanSat sits to the right of the years: drop day, not a year of history.
+    const cx = width - pad.right + 24;
+    svg.append(element("line", { x1: width - pad.right + 10, x2: width - pad.right + 10, y1: pad.top, y2: height - pad.bottom, class: "chart-mark" }));
+    svg.append(element("circle", { cx, cy: y(dot), r: 5, class: "strip-cansat" }));
+    svg.append(element("text", { x: cx, y: height - 5, class: "chart-tick", "text-anchor": "middle" }, dotLabel));
+  }
+}

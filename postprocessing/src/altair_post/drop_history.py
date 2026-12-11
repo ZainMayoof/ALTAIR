@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 
 from .environment import load_power, pressure_at_site
+from .contracts import NOT_MEASURED_I16
 from .satellite.classify import BARE, BUILT, VEGETATION, WATER
 from .satellite.grid import make_grid
 
@@ -186,8 +187,23 @@ def past_decembers(config, run_id):
                                                nearest["grid_elevation_m"], site))
             row["drop_day_power"] = value
         rows.append(row)
+    by_year = []
+    for year in years:
+        hours = same[same["time_utc"].dt.year == year]
+        entry = {"year": int(year), "n": int(len(hours))}
+        for key, _, _, column in QUANTITIES:
+            values = hours[column].astype(float).dropna() if column in hours else pd.Series(dtype=float)
+            if key == "pressure_hpa":
+                if site is None or hours["grid_elevation_m"].isna().all() or values.empty:
+                    entry[key] = None
+                    continue
+                values = pressure_at_site(values * 10, hours.loc[values.index, "T2M"].astype(float),
+                                          hours.loc[values.index, "grid_elevation_m"].astype(float), site)
+            entry[key] = float(values.median()) if len(values) else None
+        by_year.append(entry)
     return {**base, "status": "ok", "reason": None, "hour_local": int(local.hour),
-            "moment_utc": moment.isoformat(), "years": years, "quantities": rows}
+            "moment_utc": moment.isoformat(), "years": years, "quantities": rows,
+            "by_year": by_year}
 
 
 # ---------------------------------------------------------------- the ground under the drop
@@ -300,6 +316,18 @@ def ground_history(config, run_id, maps):
     known = [y for y in years if y["shares"]["water"] is not None]
     first_land = next((y["year"] for y in known if y["shares"]["water"] < 0.5), None)
     was_sea = bool(known) and known[0]["shares"]["water"] >= 0.5
+    heat_years, heat_by_year, heat_pixels = [], [], None
+    if "heat_yearly" in maps:
+        index = np.flatnonzero(used.ravel())
+        stack = maps["heat_yearly"].reshape(len(maps["heat_years"]), -1)[:, index]
+        w = weights.ravel()[index]
+        for year, values in zip(maps["heat_years"], stack):
+            keep = np.isfinite(values)
+            heat_years.append(int(year))
+            heat_by_year.append(float(np.average(values[keep], weights=w[keep])) if keep.any() else None)
+        centi = np.where(np.isfinite(stack), np.round(stack * 100), NOT_MEASURED_I16).astype("<i2")
+        heat_pixels = {"index_u32": base64.b64encode(index.astype("<u4").tobytes()).decode("ascii"),
+                       "values_cC_i16": base64.b64encode(centi.tobytes()).decode("ascii")}
     # For the map: how likely each 30 m pixel is as the landing spot, 0-255 (255 = most likely).
     scaled = np.round(255 * weights / weights.max()).astype(np.uint8)
     scaled[used & (scaled == 0)] = 1
@@ -307,6 +335,7 @@ def ground_history(config, run_id, maps):
             "weights_u8": base64.b64encode(scaled.tobytes()).decode("ascii"),
             "shape": [int(grid.height), int(grid.width)],
             "pixels": int(used.sum()), "years": years, "heat_c": heat,
+            "heat_years": heat_years, "heat_by_year_c": heat_by_year, "heat_pixels": heat_pixels,
             "was_sea_first_year": was_sea, "first_mostly_land_year": first_land,
             "note": "Landsat 30 m land cover each August-October, weighted by how likely the "
                     "CanSat landed in each pixel; surface temperature is the ground at about "

@@ -3,7 +3,7 @@
 //   side(app)   -> the plain text in the side column (built with el())
 // One fact lives in one mode only, so nothing is repeated between modes.
 
-import { lineChart, rangeStrip, shareChart, yearColumns } from "./chart.js";
+import { lineChart, rangeStrip, shareChart, yearColumns, yearLine } from "./chart.js";
 import { CLASS_COLOURS } from "./note.js";
 import { NOT_MEASURED } from "./data.js";
 
@@ -559,17 +559,8 @@ const drop = {
       : "This page will replay our CanSat's drop from the tower: release height, descent speed, sensor readings and photos. " +
         "The CanSat has no GPS, so where it lands is estimated from the wind model, not measured. " +
         `There is no drop yet, so it shows the ground test of ${day || "an earlier day"} to prove the pipeline works, and the rings show where the can may land.`));
-    if (data.dropHistory?.ground?.weights) {
-      out.push(el("p", { class: "quiet map-switch-label" }, "On the map, where it may land:"),
-        choice([["land", "Land cover"], ["heat", "Surface heat"], ["photo", "Photo only"]], app.state.dropView || "land",
-               value => { app.state.dropView = value; app.render(); }));
-      const view = app.state.dropView || "land";
-      if (view === "land") out.push(legend(findLayer(data, { group: "classes", year: latestClassYear(data) })));
-      if (view === "heat") out.push(legend(findLayer(data, { group: "heat", season: "aug_oct", epoch: "after" })));
-      if (view !== "photo") out.push(el("p", { class: "quiet" },
-        "Only the area where the wind model puts the landing is painted; more solid colour means more likely. Drag the line on the map to swap then and now."));
-    }
     const later = [];   // charts drawn once the column has its size
+    out.push(...crossCheckBlock(app, later));
     out.push(...descentNote(data));
     const telemetry = data.tables.telemetry || [];
     // SVG elements need the SVG namespace, so this one is not made with el().
@@ -844,47 +835,109 @@ function landingCanvas(data, key, colourOf) {
   return layer;
 }
 
+// The year on the ruler for The drop: projected years have no satellite data, so the
+// latest real year is used for them.
+function dropYear(app) {
+  const years = app.data.pixels?.years || [];
+  const year = app.ruler.year;
+  if (!years.length) return year;
+  return years.includes(year) ? year : years.reduce((best, y) => (y <= year && y > best ? y : best), years[0]);
+}
+
+function heatCanvas(data, year) {
+  const g = data.dropHistory?.ground, hp = g?.heat_pixels;
+  const legendInfo = findLayer(data, { group: "heat", season: "aug_oct", epoch: "after" })?.legend;
+  const k = g?.heat_years?.indexOf(year);
+  if (!hp || !legendInfo || k == null || k < 0) return null;
+  const colours = legendInfo.colours.map(hexToRgb);
+  const n = hp.index.length, where = new Map();
+  for (let j = 0; j < n; j++) where.set(hp.index[j], j);
+  return landingCanvas(data, `heat-${year}`, i => {
+    const j = where.get(i);
+    if (j === undefined) return null;
+    const v = hp.values[k * n + j];
+    if (v === NOT_MEASURED) return null;
+    const t = Math.min(Math.max((v / 100 - legendInfo.min) / (legendInfo.max - legendInfo.min), 0), 1);
+    return colours[Math.round(t * (colours.length - 1))];
+  });
+}
+
 function landingView(app, photo) {
   const { data } = app;
   const g = data.dropHistory?.ground;
-  const view = app.state.dropView || "land";
-  if (!g?.weights || !data.pixels || view === "photo") return {};
+  const focus = app.state.dropView || "land";
+  if (!g?.weights || !data.pixels || focus === "photo" || focus === "humidity") return {};
+  const year = dropYear(app), latest = data.pixels.years[data.pixels.years.length - 1];
   const size = data.grid.width * data.grid.height;
-  if (view === "land") {
-    const classesAt = year => {
-      const k = data.pixels.years.indexOf(year);
-      return k < 0 ? null : landingCanvas(data, `land-${year}`, i => {
-        const value = data.pixels.classes[k * size + i];
-        return value ? hexToRgb(CLASS_COLOURS[value]) : null;
-      });
-    };
-    const then = epochYear(data, "before"), now = epochYear(data, "after");
-    const first = g.years[0], last = g.years[g.years.length - 1];
-    const top = Object.entries(last.shares).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1])[0];
-    const story = g.was_sea_first_year && g.first_mostly_land_year
-      ? `Sea in ${first.year}, mostly land from ${g.first_mostly_land_year}` : `Land cover ${first.year}–${last.year}`;
-    return { left: classesAt(then), right: classesAt(now), leftBase: photo, rightBase: photo, alpha: 1,
-             swipe: { left: String(then), right: String(now) },
-             caption: { title: "Where the CanSat may land: what the ground was, and is",
-                        detail: `${story} · ${last.year}: largest share ${CLASS_KEYS[top[0]]} ${Math.round(top[1] * 100)}%` } };
+  const classesAt = y => {
+    const k = data.pixels.years.indexOf(y);
+    return k < 0 ? null : landingCanvas(data, `land-${y}`, i => {
+      const value = data.pixels.classes[k * size + i];
+      return value ? hexToRgb(CLASS_COLOURS[value]) : null;
+    });
+  };
+  const left = focus === "heat" ? heatCanvas(data, year) : classesAt(year);
+  const right = focus === "heat" ? heatCanvas(data, latest) : classesAt(latest);
+  if (year === latest) return { left: right, leftBase: photo, alpha: 1 };
+  return { left, right, leftBase: photo, rightBase: photo, alpha: 1,
+           swipe: { left: String(year), right: `${latest} (today)` } };
+}
+
+// The chosen year against drop day, for the focus picked (land, heat, humidity).
+function crossCheckBlock(app, later) {
+  const { data } = app;
+  const g = data.dropHistory?.ground, p = data.dropHistory?.past_decembers;
+  if (!g || g.status !== "ok" || !data.pixels) return [];
+  const focus = app.state.dropView || "land";
+  const year = dropYear(app), latest = data.pixels.years[data.pixels.years.length - 1];
+  const out = [el("h3", {}, `${year} against drop day`),
+    choice([["land", "Land cover"], ["heat", "Heat"], ["humidity", "Humidity"], ["photo", "Photo"]], focus,
+           value => { app.state.dropView = value; app.render(); })];
+  const cansat = key => (p?.quantities || []).find(q => q.key === key)?.cansat ?? null;
+  const power = (y, key) => (p?.by_year || []).find(r => r.year === y)?.[key] ?? null;
+  const powerYears = (p?.by_year || []).map(r => r.year);
+  const powerSpan = powerYears.length ? `${powerYears[0]}–${powerYears[powerYears.length - 1]}` : "none";
+  const atHour = p?.hour_local != null ? ` at ${String(p.hour_local).padStart(2, "0")}:00` : "";
+  const noPower = y => `not measured (POWER has ${powerSpan})`;
+  if (focus === "land") {
+    const at = y => g.years.find(r => r.year === y)?.shares || {};
+    const then = at(year), now = at(latest);
+    const pct = v => v == null ? "not measured" : `${Math.round(v * 100)}%`;
+    out.push(legend(findLayer(data, { group: "classes", year: latestClassYear(data) })));
+    out.push(rows(Object.keys(CLASS_KEYS).map(k => [CLASS_KEYS[k], `${pct(then[k])} → ${pct(now[k])}`])));
+    out.push(el("p", { class: "quiet" }, `Share of the possible landing area, ${year} → ${latest}. Landsat 30 m.`));
+  } else if (focus === "heat") {
+    const k = g.heat_years.indexOf(year), kNow = g.heat_years.indexOf(latest);
+    const surfaceThen = k < 0 ? null : g.heat_by_year_c[k], surfaceNow = kNow < 0 ? null : g.heat_by_year_c[kNow];
+    out.push(legend(findLayer(data, { group: "heat", season: "aug_oct", epoch: "after" })));
+    out.push(rows([
+      [`Surface, Aug–Oct`, `${show(surfaceThen, "°C")} → ${show(surfaceNow, "°C")}`, "Landsat ground surface, about 10:30, the possible landing area"],
+      [`December air, ${year}`, power(year, "temp_c") == null ? noPower(year) : show(power(year, "temp_c"), "°C")],
+      ["CanSat air", show(cansat("temp_c"), "°C"), "BMP180 on the ground, drop day"],
+    ]));
+    const box = svgBox("yearline", "surface heat in the landing area each year");
+    const box2 = svgBox("yearline", "December air each year and the CanSat");
+    out.push(box, box2);
+    later.push(() => yearLine(box, { points: g.heat_years.map((y, i) => ({ year: y, value: g.heat_by_year_c[i] })), year,
+                                     label: "Surface in the landing area, Aug–Oct, °C" }));
+    later.push(() => yearLine(box2, { points: (p?.by_year || []).map(r => ({ year: r.year, value: r.temp_c })), year,
+                                      label: `December air${atHour}, °C (NASA POWER)`, dot: cansat("temp_c"), dotLabel: "CanSat" }));
+    out.push(el("p", { class: "quiet" }, `Air rows: NASA POWER${atHour} local, one grid cell tens of km wide. Surface and air are different things: the satellite sees the ground, the CanSat and POWER the air.`));
+  } else if (focus === "humidity") {
+    out.push(rows([
+      [`December humidity, ${year}`, power(year, "rh_pct") == null ? noPower(year) : show(power(year, "rh_pct"), "%")],
+      [`December humidity, ${powerYears[powerYears.length - 1] ?? "latest"}`, show(power(powerYears[powerYears.length - 1], "rh_pct"), "%")],
+      ["CanSat humidity", show(cansat("rh_pct"), "%"), "DHT11 on the ground, drop day"],
+    ]));
+    const box = svgBox("yearline", "December humidity each year and the CanSat");
+    out.push(box);
+    later.push(() => yearLine(box, { points: (p?.by_year || []).map(r => ({ year: r.year, value: r.rh_pct })), year,
+                                     label: `December humidity${atHour}, % (NASA POWER)`, dot: cansat("rh_pct"), dotLabel: "CanSat" }));
+    out.push(el("p", { class: "quiet" }, "Satellites in this study do not measure humidity, so the map shows only the photo. NASA POWER is one grid cell tens of km wide."));
   }
-  const heatLayer = findLayer(data, { group: "heat", season: "aug_oct", epoch: "after" });
-  const legendInfo = heatLayer?.legend;
-  if (!legendInfo) return {};
-  const colours = legendInfo.colours.map(hexToRgb);
-  const heatAt = key => landingCanvas(data, `heat-${key}`, i => {
-    const values = data.pixels.lst[key];
-    if (!values || values[i] === NOT_MEASURED) return null;
-    const t = Math.min(Math.max((values[i] / 100 - legendInfo.min) / (legendInfo.max - legendInfo.min), 0), 1);
-    return colours[Math.round(t * (colours.length - 1))];
-  });
-  const h = g.heat_c || {}, epochs = data.grid.epochs || {};
-  const change = h.aug_oct_before != null && h.aug_oct_after != null ? h.aug_oct_after - h.aug_oct_before : null;
-  return { left: heatAt("aug_oct_before"), right: heatAt("aug_oct_after"), leftBase: photo, rightBase: photo, alpha: 1,
-           swipe: { left: (epochs.before || []).join("–"), right: (epochs.after || []).join("–") },
-           caption: { title: "Where the CanSat may land: ground surface, Aug–Oct about 10:30",
-                      detail: `${show(h.aug_oct_before, "°C")} → ${show(h.aug_oct_after, "°C")}` +
-                              (change == null ? "" : ` (${signed(change, "°C")})`) + " · surface, not air" } };
+  if (focus !== "photo" && focus !== "humidity") out.push(el("p", { class: "quiet" },
+    `Painted only where the CanSat may land (more solid = more likely). Left of the line ${year}, right ${latest}. Move the year with the ruler below or ← →.`));
+  return out;
 }
 
 function circle(lat, lon, radius) {
