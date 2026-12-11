@@ -546,6 +546,11 @@ const drop = {
                         dropped ? `Run ${f.run_id}, ${day}`
                         : noTelemetry ? `Run ${f.run_id}. Height, descent and in-can readings: not measured. Satellite results and ground stops still stand.`
                         : `Run ${f.run_id || "not recorded"}, ${day}. No release was detected.`);
+    // Say what this page is for, before any numbers.
+    out.push(el("p", { class: "purpose" }, dropped
+      ? "Our CanSat's fall from the tower: how high it was released, how fast it came down, what its sensors read on the way, and the photos it took. Drag along the chart to replay it."
+      : "This page will replay our CanSat's drop from the tower: release height, descent speed, sensor readings and photos. " +
+        `There is no drop yet, so it shows the ground test of ${day || "an earlier day"} to prove the pipeline works, and the rings show where the can may land.`));
     const telemetry = data.tables.telemetry || [];
     // SVG elements need the SVG namespace, so this one is not made with el().
     const chartBox = document.createElementNS("http://www.w3.org/2000/svg", "svg");

@@ -226,3 +226,5 @@ button.inline { color: var(--blue); text-decoration: underline; text-underline-o
 .share-line.projected { stroke-dasharray: 5 3; }
 .chart-grid { stroke: var(--rule); }
 .share-end { font-weight: 600; fill: var(--ink); }
+
+.purpose { margin: 0 0 14px; padding: 8px 10px; border-left: 3px solid var(--gold); background: #fff; font-size: 13px; line-height: 1.45; color: var(--ink); }
