@@ -136,7 +136,6 @@ const thenNow = {
     }
     out.push(legend(classLayer(data, latestClassYear(data))));
     out.push(app.ruler.projected.has(year) ? projectionBlock(data, year, app) : areaBlock(data, year));
-    out.push(el("p", { class: "hint" }, "Drag the year along the ruler, or use ← →. Click the map for a spot's story."));
     return out;
   },
 };
