@@ -223,3 +223,43 @@ def test_priority_map_marks_thirds_of_reclaimed_land_only():
     assert details["pixels_look_here_first"] == 3 and details["pixels_benchmark"] == 3
     assert details["pixels_neither"] == 3
     assert priority_map(reclaimed[:, :2], relative)[0] is None
+
+
+# ---------------------------------------------------------------- spectral index maps (SYNTHETIC)
+
+class FakeLayers:
+    def __init__(self):
+        self.added = []
+
+    def add(self, layer_id, *args, **kwargs):
+        self.added.append((layer_id, kwargs))
+
+
+def test_index_layers_blank_ndbi_over_dark_water_and_give_class_medians():
+    import numpy as np
+    from altair_post import explorer_data
+
+    # 1 x 2 grid: a water pixel (dark in NIR and SWIR1) and a land pixel
+    composite = np.array([[[0.02, 0.10]], [[0.06, 0.15]], [[0.02, 0.18]],
+                          [[0.002, 0.25]], [[0.02, 0.30]], [[0.02, 0.25]]], np.float32)
+    maps = {"composite_after": composite, "classes_after": np.array([[1, 2]], np.uint8)}
+    config = {"index_maps": {"ndbi": [-0.5, 0.5, "PuOr_r"], "ndvi": [-0.4, 0.6, "BrBG"]},
+              "index_ndbi_min_nir_swir1": 0.08, "analysis": {"vari_min_denominator": 0.01}}
+    layers = FakeLayers()
+    explorer_data.index_layers(layers, config, {"scene_dates": {"after": ["d"]}}, maps, {"after": "x"})
+    assert np.isnan(maps["index_ndbi_after"][0, 0])               # water: blank, not "built-up"
+    assert maps["index_ndbi_after"][0, 1] == pytest.approx((0.30 - 0.25) / 0.55, rel=1e-4)
+    assert maps["index_ndvi_after"][0, 0] < 0                     # NDVI still negative over water
+    ndbi = next(kw for name, kw in layers.added if name == "index_ndbi_after")
+    assert ndbi["extra"]["median_by_class"]["water"] is None
+    assert ndbi["extra"]["index"] == "ndbi"
+
+
+def test_index_by_third_uses_hottest_and_coolest_reclaimed_pixels():
+    import numpy as np
+    from altair_post import explorer_data
+
+    found = np.array([[1, 1, 2, 0]], np.uint8)
+    maps = {"index_ndvi_after": np.array([[0.1, 0.3, 0.6, 0.9]])}
+    table = explorer_data.index_by_third(found, maps)
+    assert table["ndvi"] == {"hottest": pytest.approx(0.2), "coolest": pytest.approx(0.6)}

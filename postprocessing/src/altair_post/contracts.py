@@ -95,7 +95,7 @@ LAYER_KEYS = ["id", "mode", "group", "title", "year", "epoch", "season", "png", 
               "legend", "source", "caveat", "reliable"]
 LAYER_MODES = ["then_now", "heat", "what_if", "drop", "evidence"]
 LAYER_GROUPS = ["true_colour", "classes", "water", "change", "heat", "relative_heat",
-                "projection", "reclaimed", "control", "priority"]
+                "projection", "reclaimed", "control", "priority", "index"]
 TRANSITION_CODES = {0: "none or unknown", 1: "stable water", 2: "stable land",
                     3: "water to built-up", 4: "water to bare/reclaimed",
                     5: "water to vegetation", 6: "land to water"}

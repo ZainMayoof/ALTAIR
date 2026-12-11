@@ -422,6 +422,23 @@ site_elevation:               # python -m altair_post site-elevation (Copernicus
   max_m: 20                   # at or above: a building, not the ground
   min_pixels: 10
 
+heat_colours:                 # explorer heat maps: traditional, light yellow = cooler, dark red = hotter
+  surface: YlOrRd             # surface °C
+  relative: YlOrRd            # °C above open water
+  relative_range_c: [0, 20]   # open water (0) is palest; below 0 takes the palest colour
+  change: RdBu_r              # after minus before: red = warmer, blue = cooler
+
+index_maps:                   # explorer "Indices" view: display only, never used to classify
+  # name: [low, high, matplotlib colour map]; colours are clipped to this range
+  ndvi: [-0.4, 0.6, BrBG]     # vegetation presence: (NIR - red) / (NIR + red)
+  ndwi: [-0.6, 0.6, RdBu]     # water (McFeeters): (green - NIR) / (green + NIR)
+  mndwi: [-0.6, 0.6, RdBu]    # water to land change: (green - SWIR1) / (green + SWIR1)
+  ndbi: [-0.5, 0.5, PuOr_r]   # built-up indicator: (SWIR1 - NIR) / (SWIR1 + NIR)
+  vari: [-0.4, 0.4, BrBG]     # visible-band vegetation: (green - red) / (green + red - blue)
+index_ndbi_min_nir_swir1: 0.08  # NDBI is a land index: blank where NIR + SWIR1 reflectance is below this
+                                # (open water: 0.02-0.06 in 2022-2026; land at least 0.10), else water
+                                # shows as "built-up". Display only.
+
 drop_history:                 # The drop page: drop-day air and the drop site against history
   months: [12]                # past months of NASA POWER to compare with (the drop is in December)
   window_h: 1                 # past hours within this many hours of the drop's local hour

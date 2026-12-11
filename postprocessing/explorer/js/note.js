@@ -39,6 +39,13 @@ export function pixelStory(data, column, row) {
     change: pixels.transition ? CHANGE_NAMES[pixels.transition[index]] || null : null,
     summer: { then: temperature("aug_oct_before"), now: temperature("aug_oct_after") },
     winter: { then: temperature("december_before"), now: temperature("december_after") },
+    indices: Object.fromEntries(["ndvi", "ndwi", "mndwi", "ndbi", "vari"].map(name => {
+      const at = key => {
+        const values = pixels.index?.[`${name}_${key}`];
+        return !values || values[index] === NOT_MEASURED ? null : values[index] / 1000;
+      };
+      return [name, { then: at("before"), now: at("after") }];
+    })),
   };
 }
 
@@ -66,6 +73,15 @@ function pair({ then, now }) {
   if (then === null && now === null) return "not measured";
   if (then === null || now === null) return `${format(then)} then, ${format(now)} now`;
   return `${then.toFixed(1)} → ${now.toFixed(1)} °C`;
+}
+
+// "NDVI 0.04→0.09 · MNDWI −0.12→−0.19": spectral indices then → now (Landsat periods).
+function indexLine(indices, names) {
+  if (!indices) return "";
+  const v = x => x === null ? "–" : x.toFixed(2);
+  const parts = names.filter(n => indices[n] && (indices[n].then !== null || indices[n].now !== null))
+    .map(n => `${n.toUpperCase()} ${v(indices[n].then)}→${v(indices[n].now)}`);
+  return parts.join(" · ");
 }
 
 // Width of a line of note text, so the note can choose where it fits.
@@ -104,6 +120,8 @@ export class PixelNote {
       [story.change && !story.sentence.includes("until") ? story.change : "", "note-line"],
       [`Aug–Oct surface ${pair(story.summer)}`, "note-line"],
       [`December surface ${pair(story.winter)}`, "note-line"],
+      [indexLine(story.indices, ["ndvi", "ndwi", "mndwi"]), "note-line"],
+      [indexLine(story.indices, ["ndbi", "vari"]), "note-line"],
     ].filter(([text]) => text);
     const place = this.placeText(p, lines);
     svg.append(element("circle", { cx: p.x, cy: p.y, r: 4, class: "note-dot" }));

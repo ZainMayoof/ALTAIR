@@ -140,7 +140,12 @@ async function start() {
   if (asked && MODES.some(m => m.id === asked)) app.state.mode = asked;
   // ?dropview=land|heat|photo picks what The drop paints where the CanSat may land
   const dropView = new URLSearchParams(location.search).get("dropview");
-  if (["land", "heat", "humidity", "photo"].includes(dropView)) app.state.dropView = dropView;
+  if (["land", "heat", "humidity", "indices", "photo"].includes(dropView)) app.state.dropView = dropView;
+  // ?view=indices&index=ndvi opens the Indices view of Then and now
+  const view = new URLSearchParams(location.search).get("view");
+  if (["classes", "photo", "change", "indices"].includes(view)) app.state.view = view;
+  const index = new URLSearchParams(location.search).get("index");
+  if (index) app.state.index = index;
   const year = Number(new URLSearchParams(location.search).get("year"));
   // Open on the "then" period so the swipe between then and now is the first thing seen.
   const then = data.grid.epochs && data.grid.epochs.before;

@@ -86,10 +86,13 @@ function decodePixels(raw) {
   if (!raw) return null;
   const lst = {};
   for (const [key, value] of Object.entries(raw.lst_cK_i16 || {})) lst[key] = decode(value, Int16Array);
+  const index = {};
+  for (const [key, value] of Object.entries(raw.index_milli_i16 || {})) index[key] = decode(value, Int16Array);
   return {
     years: raw.years,
     classes: raw.classes_u8 ? decode(raw.classes_u8, Uint8Array) : null,
     lst,
+    index,
     transition: raw.transition_u8 ? decode(raw.transition_u8, Uint8Array) : null,
     reclaimed: raw.reclaimed_u8 ? decode(raw.reclaimed_u8, Uint8Array) : null,
   };

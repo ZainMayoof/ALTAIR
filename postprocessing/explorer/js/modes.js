@@ -61,8 +61,8 @@ function legend(layer) {
   const ramp = `linear-gradient(to right, ${l.colours.join(", ")})`;
   return el("div", { class: "ramp" },
     el("span", { class: "ramp-bar", style: `background:${ramp}` }),
-    el("span", { class: "ramp-low" }, show(l.min, l.unit, 0)),
-    el("span", { class: "ramp-high" }, show(l.max, l.unit, 0)));
+    el("span", { class: "ramp-low" }, show(l.min, l.unit, Math.abs(l.max) < 5 ? 1 : 0)),
+    el("span", { class: "ramp-high" }, show(l.max, l.unit, Math.abs(l.max) < 5 ? 1 : 0)));
 }
 
 function heading(title, question) {
@@ -101,6 +101,13 @@ const thenNow = {
       const layer = findLayer(data, { group: "change" });
       return { left: layer };
     }
+    if (view === "indices") {
+      const name = state.index || "ndvi";
+      const then = findLayer(data, { group: "index", index: name, epoch: "before" });
+      const now = findLayer(data, { group: "index", index: name, epoch: "after" });
+      return { left: then, right: now, swipe: { left: epochText(data, "before"), right: epochText(data, "after") },
+               lines: shorelineLines(data) };
+    }
     if (view === "photo") {
       return { left: findLayer(data, { group: "true_colour", epoch: "before" }),
                right: findLayer(data, { group: "true_colour", epoch: "after" }),
@@ -123,11 +130,16 @@ const thenNow = {
     const { data, state } = app;
     const year = app.ruler.year;
     const pick = view => { state.view = view; app.render(); };
-    const options = [["classes", "Land cover"], ["photo", "Photo"], ["change", "What changed"]];
+    const options = [["classes", "Land cover"], ["photo", "Photo"], ["change", "What changed"],
+                     ...(findLayer(data, { group: "index" }) ? [["indices", "Indices"]] : [])];
     const out = [...heading("Then and now", "How much water became land, and what is it now?"),
                  choice(options, state.view, pick)];
     if (state.view === "change") {
       out.push(legend(findLayer(data, { group: "change" })), changeNote(data));
+      return out;
+    }
+    if (state.view === "indices") {
+      out.push(...indexBlock(app));
       return out;
     }
     if (state.view === "photo") {
@@ -292,7 +304,7 @@ function changeNote(data) {
 
 // ------------------------------------------------------------- heat
 
-const HEAT_ALPHA = 0.62;   // heat colours stay readable, streets and coast show through
+const HEAT_ALPHA = 0.75;   // heat colours stay readable, streets and coast show through
 
 const heat = {
   id: "heat", title: "Heat", key: "2",
@@ -325,12 +337,25 @@ const heat = {
       out.push(el("p", { class: "quiet" }, "Reclaimed land only, Aug–Oct, recent years. Hottest third: look here first. Coolest third: a benchmark of what reclaimed land can be. One indicator, surface heat; not a score and not a plan."));
     }
     out.push(classTemperatures(data, state.season), transitionBlock(data, state.season));
+    out.push(heatIndexBlock(data));
     out.push(transectBlock(data, state.season));
     out.push(el("p", { class: "quiet" }, "Landsat land surface at about 10:30 local time. Not air temperature. " +
       "Heat is measured in 100 m pixels, so it looks soft; the photo under it is sharper (Landsat 30 m then, Sentinel-2 10 m now)."));
     return out;
   },
 };
+
+// What the surface is like on the hottest and coolest third of reclaimed land (indices).
+function heatIndexBlock(data) {
+  const table = findLayer(data, { group: "priority" })?.index_by_third;
+  if (!table || !Object.keys(table).length) return null;
+  const words = { ndvi: "plants", ndwi: "water", mndwi: "water", ndbi: "built-up / bare", vari: "plants (visible)" };
+  return el("div", {}, el("h3", {}, "Hottest vs coolest reclaimed land, indices"),
+    rows([["", "hottest → coolest third"],
+          ...Object.entries(table).map(([name, v]) => [`${name.toUpperCase()} (${words[name]})`,
+            `${show(v.hottest, "", 2)} → ${show(v.coolest, "", 2)}`])]),
+    el("p", { class: "quiet" }, "Medians, recent Landsat period, Aug–Oct. How to read: higher NDVI = more plants; higher NDBI = more roofs and dry fill; lower MNDWI or NDWI = a drier surface. Small differences mean the index does not explain the heat gap. Maps: Then and now › Indices."));
+}
 
 // The team's own ground stops, beside the satellite surface at the same place.
 function transectBlock(data, season) {
@@ -522,7 +547,7 @@ const drop = {
     const tower = data.grid.tower;
     if (tower && tower.lat != null && tower.lon != null) {
       markers.push({ ...tower, label: !data.grid.tower_confirmed ? "tower (position not confirmed)"
-        : tower.release_offset_m ? `tower (release side unknown, ±${tower.release_offset_m} m)` : "tower" });
+        : "Four Seasons tower" });
     }
     const fix = lastFix(data.tables.telemetry);
     if (fix) markers.push({ ...fix, label: "last GPS fix" });
@@ -796,6 +821,38 @@ function showPhoto(figure, images, when, root) {
                 el("figcaption", {}, `${show(best.height_m, "m")} above ground`));
 }
 
+// ------------------------------------------------------------- spectral indices (Then and now)
+
+const INDEX_INFO = {
+  ndvi: ["NDVI", "(NIR − red) / (NIR + red)", "Vegetation presence. High (green) = plants; near 0 = bare ground or roofs; below 0 = water."],
+  ndwi: ["NDWI", "(green − NIR) / (green + NIR)", "Water identification. Above 0 (blue) is usually open water."],
+  mndwi: ["MNDWI", "(green − SWIR1) / (green + SWIR1)", "Water, and water-to-land change. Uses short-wave infrared, so it separates water from wet sand and roofs better than NDWI. This is the index our classification uses."],
+  ndbi: ["NDBI", "(SWIR1 − NIR) / (SWIR1 + NIR)", "Built-up indicator. Higher for roofs, roads and dry bare ground; bright sand also scores high. Left blank over water, where it has no meaning."],
+  vari: ["VARI", "(green − red) / (green + red − blue)", "Vegetation from visible colours only (no infrared). Noisy over water and shadow, where it is left blank."],
+};
+
+function indexBlock(app) {
+  const { data, state } = app;
+  const name = state.index || "ndvi";
+  const available = Object.keys(INDEX_INFO).filter(k => findLayer(data, { group: "index", index: k }));
+  const [label, formula, meaning] = INDEX_INFO[name];
+  const then = findLayer(data, { group: "index", index: name, epoch: "before" });
+  const now = findLayer(data, { group: "index", index: name, epoch: "after" });
+  const out = [choice(available.map(k => [k, INDEX_INFO[k][0]]), name, k => { state.index = k; app.render(); }),
+    el("p", {}, el("b", {}, `${label} = ${formula}`)),
+    el("p", { class: "quiet" }, meaning),
+    legend(now || then)];
+  const classes = ["water", "built-up", "bare/reclaimed", "vegetation"];
+  const value = (layer, c) => layer?.median_by_class?.[c];
+  out.push(el("h3", {}, `Median ${label} by land cover`),
+    rows([["", `${epochText(data, "before")} → ${epochText(data, "after")}`],
+          ...classes.map(c => [c, `${show(value(then, c), "", 2)} → ${show(value(now, c), "", 2)}`])]));
+  out.push(el("p", { class: "quiet" },
+    "Landsat median of each period's Aug–Oct scenes, 30 m. SWIR = short-wave infrared (sensitive to soil and leaf water). " +
+    "Indices are shown for the two periods; the year ruler does not change them."));
+  return out;
+}
+
 // ------------------------------------------------------------- the drop against history
 
 // The landing area painted on the photo: each 30 m pixel coloured by its land cover or
@@ -867,6 +924,22 @@ function landingView(app, photo) {
   const g = data.dropHistory?.ground;
   const focus = app.state.dropView || "land";
   if (!g?.weights || !data.pixels || focus === "photo" || focus === "humidity") return {};
+  if (focus === "indices") {
+    const name = app.state.index || "ndvi";
+    const at = key => {
+      const layer = findLayer(data, { group: "index", index: name, epoch: "after" });
+      const values = data.pixels.index?.[`${name}_${key}`];
+      if (!layer || !values) return null;
+      const colours = layer.legend.colours.map(hexToRgb), { min, max } = layer.legend;
+      return landingCanvas(data, `index-${name}-${key}`, i => {
+        if (values[i] === NOT_MEASURED) return null;
+        const t = Math.min(Math.max((values[i] / 1000 - min) / (max - min), 0), 1);
+        return colours[Math.round(t * (colours.length - 1))];
+      });
+    };
+    return { left: at("before"), right: at("after"), leftBase: photo, rightBase: photo, alpha: 1,
+             swipe: { left: epochText(data, "before"), right: epochText(data, "after") } };
+  }
   const year = dropYear(app), latest = data.pixels.years[data.pixels.years.length - 1];
   const size = data.grid.width * data.grid.height;
   const classesAt = y => {
@@ -880,7 +953,7 @@ function landingView(app, photo) {
   const right = focus === "heat" ? heatCanvas(data, latest) : classesAt(latest);
   if (year === latest) return { left: right, leftBase: photo, alpha: 1 };
   return { left, right, leftBase: photo, rightBase: photo, alpha: 1,
-           swipe: { left: String(year), right: `${latest} (today)` } };
+           swipe: { left: String(year), right: `${latest} (satellite)` } };
 }
 
 // The chosen year against drop day, for the focus picked (land, heat, humidity).
@@ -891,7 +964,7 @@ function crossCheckBlock(app, later) {
   const focus = app.state.dropView || "land";
   const year = dropYear(app), latest = data.pixels.years[data.pixels.years.length - 1];
   const out = [el("h3", {}, `${year} against drop day`),
-    choice([["land", "Land cover"], ["heat", "Heat"], ["humidity", "Humidity"], ["photo", "Photo"]], focus,
+    choice([["land", "Land cover"], ["heat", "Heat"], ["humidity", "Humidity"], ["indices", "Indices"], ["photo", "Photo"]], focus,
            value => { app.state.dropView = value; app.render(); })];
   const cansat = key => (p?.quantities || []).find(q => q.key === key)?.cansat ?? null;
   const power = (y, key) => (p?.by_year || []).find(r => r.year === y)?.[key] ?? null;
@@ -923,6 +996,23 @@ function crossCheckBlock(app, later) {
     later.push(() => yearLine(box2, { points: (p?.by_year || []).map(r => ({ year: r.year, value: r.temp_c })), year,
                                       label: `December air${atHour}, °C (NASA POWER)`, dot: cansat("temp_c"), dotLabel: "CanSat" }));
     out.push(el("p", { class: "quiet" }, `Air rows: NASA POWER${atHour} local, one grid cell tens of km wide. Surface and air are different things: the satellite sees the ground, the CanSat and POWER the air.`));
+  } else if (focus === "indices") {
+    const name = app.state.index || "ndvi";
+    const available = Object.keys(INDEX_INFO).filter(k => data.pixels.index?.[`${k}_after`]);
+    const mean = key => {
+      const values = data.pixels.index?.[`${name}_${key}`], w = g.weights;
+      if (!values) return null;
+      let sum = 0, total = 0;
+      for (let i = 0; i < w.length; i++) if (w[i] && values[i] !== NOT_MEASURED) { sum += w[i] * values[i] / 1000; total += w[i]; }
+      return total ? sum / total : null;
+    };
+    out.push(choice(available.map(k => [k, INDEX_INFO[k][0]]), name, k => { app.state.index = k; app.render(); }),
+      el("p", {}, el("b", {}, `${INDEX_INFO[name][0]} = ${INDEX_INFO[name][1]}`)),
+      el("p", { class: "quiet" }, INDEX_INFO[name][2]),
+      legend(findLayer(data, { group: "index", index: name, epoch: "after" })),
+      rows([[`Landing area, ${epochText(data, "before")} → ${epochText(data, "after")}`, `${show(mean("before"), "", 2)} → ${show(mean("after"), "", 2)}`,
+             "weighted by how likely the CanSat lands in each pixel"]]),
+      el("p", { class: "quiet" }, "Indices come from the Landsat median of each period, so the map shows the two periods whatever the ruler says."));
   } else if (focus === "humidity") {
     out.push(rows([
       [`December humidity, ${year}`, power(year, "rh_pct") == null ? noPower(year) : show(power(year, "rh_pct"), "%")],
@@ -935,7 +1025,7 @@ function crossCheckBlock(app, later) {
                                      label: `December humidity${atHour}, % (NASA POWER)`, dot: cansat("rh_pct"), dotLabel: "CanSat" }));
     out.push(el("p", { class: "quiet" }, "Satellites in this study do not measure humidity, so the map shows only the photo. NASA POWER is one grid cell tens of km wide."));
   }
-  if (focus !== "photo" && focus !== "humidity") out.push(el("p", { class: "quiet" },
+  if (focus === "land" || focus === "heat") out.push(el("p", { class: "quiet" },
     `Painted only where the CanSat may land (more solid = more likely). Left of the line ${year}, right ${latest}. Move the year with the ruler below or ← →.`));
   return out;
 }

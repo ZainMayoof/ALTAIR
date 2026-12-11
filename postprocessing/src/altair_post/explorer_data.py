@@ -23,7 +23,8 @@ from matplotlib import colormaps
 from PIL import Image
 from rasterio.warp import transform_bounds
 
-from .satellite.classify import BARE, BUILT, CLASSES, COLOURS, VEGETATION, WATER
+from .satellite.classify import BARE, BUILT, CLASSES, COLOURS, VEGETATION, WATER, indices
+from .satellite.preprocess import REFLECTIVE
 from .drop_history import write_drop_history
 from .satellite.grid import make_grid
 
@@ -35,8 +36,7 @@ TRANSITIONS = {1: "stable water", 2: "stable land", 3: "water to built-up",
 TRANSITION_COLOURS = {1: "#0072b2", 2: "#d9d9d9", 3: "#d55e00", 4: "#e69f00", 5: "#009e73",
                       6: "#56b4e9"}
 CLASS_KEY = {WATER: "water", BUILT: "built_up", BARE: "bare_reclaimed", VEGETATION: "vegetation"}
-SEQUENTIAL = "magma"     # perceptual, readable in grey and for colour-blind viewers
-DIVERGING = "PuOr_r"     # purple = cooler / less, orange = warmer / more
+# Heat map colours are set in config.yaml heat_colours (light yellow = cooler, dark red = hotter).
 STEPS = 64               # colours in a continuous palette PNG
 
 
@@ -132,13 +132,14 @@ class Layers:
         self.bounds = lonlat_bounds(grid)
 
     def add(self, layer_id, mode, group, title, legend, source, writer, *, year=None,
-            epoch=None, season=None, caveat=None, reliable=True, bounds=None):
+            epoch=None, season=None, caveat=None, reliable=True, bounds=None, extra=None):
         name = f"{FOLDER}/layers/{layer_id}.png"
         writer(self.out.path(name))
         self.entries.append({"id": layer_id, "mode": mode, "group": group, "title": title,
                              "year": year, "epoch": epoch, "season": season, "png": name,
                              "bounds_lonlat": bounds or self.bounds, "legend": legend,
-                             "source": source, "caveat": caveat, "reliable": bool(reliable)})
+                             "source": source, "caveat": caveat, "reliable": bool(reliable),
+                             **(extra or {})})
 
 
 def class_legend():
@@ -229,6 +230,21 @@ def priority_map(reclaimed, relative):
     return found, details
 
 
+def index_by_third(found, maps):
+    """Median of each spectral index (recent epoch) on the hottest and the coolest third of
+    reclaimed land: what the surface is like where it is hot and where it is cool."""
+    out = {}
+    for name in INDEX_NAMES:
+        values = maps.get(f"index_{name}_after")
+        if values is None:
+            continue
+        out[name] = {}
+        for code, part in ((1, "hottest"), (2, "coolest")):
+            inside = values[(found == code) & np.isfinite(values)]
+            out[name][part] = float(np.median(inside)) if inside.size else None
+    return out
+
+
 def priority_layer(out, layers, maps, label):
     if "reclaimed" not in maps or "relative_aug_oct_after" not in maps:
         return
@@ -241,8 +257,44 @@ def priority_layer(out, layers, maps, label):
                    {"value": 2, "label": "benchmark (coolest third of reclaimed land)", "colour": PRIORITY_COLOURS[2]}]},
                "Landsat relative heat on reclaimed pixels, thirds by percentile",
                lambda p: categorical_png(p, found, PRIORITY_COLOURS), epoch="after", season="aug_oct",
-               caveat="One indicator only, surface heat; not a combined score and not a plan.")
+               caveat="One indicator only, surface heat; not a combined score and not a plan.",
+               extra={"index_by_third": index_by_third(found, maps)})
     out.json(f"{FOLDER}/layers/priority_aug_oct_after.meta.json", details)
+
+
+INDEX_NAMES = {"ndvi": "NDVI", "ndwi": "NDWI", "mndwi": "MNDWI", "ndbi": "NDBI", "vari": "VARI"}
+
+
+def index_layers(layers, config, summary, maps, label):
+    """The five spectral indices of each period's Landsat median composite, as maps.
+
+    Display only: the classification still uses its own approved features. Each layer also
+    carries the median index per land class of that period (Landsat classes, same pixels).
+    """
+    settings = config.get("index_maps")
+    if not settings:
+        return
+    for key in ("before", "after"):
+        if f"composite_{key}" not in maps:
+            continue
+        bands = dict(zip(REFLECTIVE, maps[f"composite_{key}"]))
+        values = indices(bands, config["analysis"]["vari_min_denominator"])
+        dark = (bands["nir"] + bands["swir1"]) < config["index_ndbi_min_nir_swir1"]
+        values["ndbi"] = np.where(dark, np.nan, values["ndbi"])
+        classes = maps.get(f"classes_{key}")
+        for name, (low, high, cmap) in settings.items():
+            index = values[name]
+            maps[f"index_{name}_{key}"] = index
+            by_class = {}
+            if classes is not None:
+                for code, class_name in CLASSES.items():
+                    inside = index[(classes == code) & np.isfinite(index)]
+                    by_class[class_name] = float(np.median(inside)) if inside.size else None
+            layers.add(f"index_{name}_{key}", "then_now", "index", f"{INDEX_NAMES[name]} {label[key]}",
+                       continuous_legend(low, high, INDEX_NAMES[name], cmap),
+                       f"Landsat median of {len(summary['scene_dates'][key])} Aug–Oct scenes",
+                       lambda p, v=index, lo=low, hi=high, c=cmap: continuous_png(p, v, lo, hi, c),
+                       epoch=key, extra={"index": name, "median_by_class": by_class})
 
 
 def write_layers(out, config, summary, maps, grid):
@@ -272,6 +324,8 @@ def write_layers(out, config, summary, maps, grid):
                        lambda p, k=key: continuous_png(p, maps[f"occurrence_{k}"], 0, 1, "Blues"),
                        epoch=key, caveat="Tide moves the waterline on the flats.")
 
+    index_layers(layers, config, summary, maps, label)
+
     for year, scenes, classes in zip(maps.get("years", []), maps.get("year_scenes", []),
                                      maps.get("year_classes", [])):
         enough = scenes >= minimum
@@ -300,6 +354,8 @@ def write_layers(out, config, summary, maps, grid):
                    lambda p: categorical_png(p, mask, {1: "#cc79a7"}))
 
     limits = config["thermal"]["temperature_limits_c"]
+    colours = config["heat_colours"]
+    rel_range = tuple(colours["relative_range_c"])
     season_name = {"aug_oct": "Aug–Oct", "december": "December"}
     for season in ("aug_oct", "december"):
         low, high = limits[season]
@@ -315,36 +371,37 @@ def write_layers(out, config, summary, maps, grid):
                       + (" Few clear December scenes." if season == "december" else ""))
             layers.add(f"heat_{season}_{key}", "heat", "heat",
                        f"Surface temperature, {season_name[season]} {span}",
-                       continuous_legend(low, high, "°C", SEQUENTIAL), source,
-                       lambda p, n=name, a=low, b=high: continuous_png(p, maps[n], a, b, SEQUENTIAL),
+                       continuous_legend(low, high, "°C", colours["surface"]), source,
+                       lambda p, n=name, a=low, b=high, c=colours["surface"]: continuous_png(p, maps[n], a, b, c),
                        epoch=key, season=season, caveat=caveat, reliable=scenes >= minimum)
             layers.add(f"relative_{season}_{key}", "heat", "relative_heat",
                        f"Hotter than the sea, {season_name[season]} {span}",
-                       continuous_legend(-15, 15, "°C above open water", DIVERGING), source,
-                       lambda p, n=f"relative_{season}_{key}": continuous_png(p, maps[n], -15, 15,
-                                                                              DIVERGING),
+                       continuous_legend(*rel_range, "°C above open water", colours["relative"]), source,
+                       lambda p, n=f"relative_{season}_{key}": continuous_png(p, maps[n], *rel_range,
+                                                                              colours["relative"]),
                        epoch=key, season=season, caveat=caveat, reliable=scenes >= minimum)
         if f"lst_{season}_before" in maps and f"lst_{season}_after" in maps:
             difference = maps[f"lst_{season}_after"] - maps[f"lst_{season}_before"]
             layers.add(f"heat_change_{season}", "heat", "change",
                        f"Surface temperature change, {season_name[season]}",
-                       continuous_legend(-15, 15, "°C, after minus before", DIVERGING),
+                       continuous_legend(-15, 15, "°C, after minus before", colours["change"]),
                        "Landsat surface temperature, after period minus before period",
-                       lambda p, d=difference: continuous_png(p, d, -15, 15, DIVERGING),
+                       lambda p, d=difference: continuous_png(p, d, -15, 15, colours["change"]),
                        season=season,
                        caveat="Part of the change everywhere is sensor and weather: compare with land that stayed land.")
 
     priority_layer(out, layers, maps, label)
 
     low, high = limits["aug_oct"]
+    SEQ = colours["surface"]
     for year, values in zip(maps.get("heat_years", []), maps.get("heat_yearly", [])):
         if not np.isfinite(values).any():
             continue
         scenes = dict(zip(maps.get("years", []), maps.get("year_scenes", []))).get(year)
         layers.add(f"heat_aug_oct_{year}", "heat", "heat", f"Surface temperature, Aug–Oct {year}",
-                   continuous_legend(low, high, "°C", SEQUENTIAL),
+                   continuous_legend(low, high, "°C", SEQ),
                    "Landsat surface temperature, median of the year's scenes",
-                   lambda p, v=values: continuous_png(p, v, low, high, SEQUENTIAL),
+                   lambda p, v=values: continuous_png(p, v, low, high, SEQ),
                    year=year, season="aug_oct", caveat="Surface, not air.",
                    reliable=scenes is not None and scenes >= minimum)
     return layers.entries
@@ -366,6 +423,13 @@ def write_pixels(out, maps, grid):
         data["transition_u8"] = b64(transitions_map(maps["classes_before"], maps["classes_after"]))
     if "reclaimed" in maps:
         data["reclaimed_u8"] = b64(maps["reclaimed"].astype(np.uint8))
+    data["index_milli_i16"] = {}
+    for name in INDEX_NAMES:
+        for key in ("before", "after"):
+            values = maps.get(f"index_{name}_{key}")
+            if values is not None:
+                milli = np.where(np.isfinite(values), np.round(np.clip(values, -1, 1) * 1000), NOT_MEASURED_I16)
+                data["index_milli_i16"][f"{name}_{key}"] = b64(milli.astype("<i2"))
     out.json(f"{FOLDER}/pixels.json", data)
 
 
