@@ -54,7 +54,7 @@ def test_full_run_scorecard_and_export(config):
     assert status["R1"] == "met"
 
     target = export.run_export(results, card, config)
-    manifest = json.loads((target / "manifest.json").read_text())
+    manifest = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["data_kind"] == "synthetic"
     assert {"flight.json", "images.json", "scales/index.json", "telemetry.csv"} <= set(manifest["files"])
     assert "change_matrix.csv" not in manifest["files"]
@@ -73,7 +73,7 @@ def test_export_rejects_an_email_address(config):
 def test_session_details_never_exported(config):
     run_id, _ = write_run(config["paths"]["runs"])
     (config["paths"]["runs"] / run_id / "session.json").write_text(json.dumps(
-        {"session": {"imageCount": 0, "startedBy": {"email": "secret@example.com", "name": "x"}}}))
+        {"session": {"imageCount": 0, "startedBy": {"email": "secret@example.com", "name": "x"}}}), encoding="utf-8")
     results, _ = run_pipeline(run_id, config)
     card, _ = run_scorecard(results, config)
     target = export.run_export(results, card, config)
@@ -98,7 +98,7 @@ def test_camera_sync_and_manifest_times(config):
     cv2.imwrite(str(folder / "images" / "IMG_ms5000.jpg"), np.zeros((48, 64, 3), np.uint8))
     cv2.imwrite(str(folder / "images" / "IMG_2.jpg"), np.zeros((48, 64, 3), np.uint8))
     (folder / "flight_log.yaml").write_text(yaml.safe_dump(
-        {"camera_sync": {"utc": "2000-01-01T08:02:51Z", "camera_ms": 1000, "uncertainty_s": 0.2}}))
+        {"camera_sync": {"utc": "2000-01-01T08:02:51Z", "camera_ms": 1000, "uncertainty_s": 0.2}}), encoding="utf-8")
     results, _ = run_pipeline(run_id, config, until="images")
     index = results["images"]["index"].set_index("file")
     assert index.loc["IMG_ms5000.jpg", "time_source"] == "clock sync photo"
@@ -122,7 +122,7 @@ def test_power_time_standard(tmp_path):
     (tmp_path / "SYNTHETIC.csv").write_text(
         "-BEGIN HEADER-\nSYNTHETIC hourly data (UTC)\n"
         "elevation from MERRA-2: region = 4.0 meters\n-END HEADER-\n"
-        "YEAR,MO,DY,HR,T2M\n2000,1,1,8,-999\n")
+        "YEAR,MO,DY,HR,T2M\n2000,1,1,8,-999\n", encoding="utf-8")
     table, notes, _ = load_power(tmp_path, 50.6)
     assert table["time_utc"].iloc[0].hour == 8 and table["T2M"].isna().all()
     assert "UTC" in notes[0]

@@ -66,7 +66,7 @@ def run_site_elevation(config):
     result = measure(config)
     path = config["paths"]["tables"] / "satellite" / "site_elevation.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(result, indent=2))
+    path.write_text(json.dumps(result, indent=2), encoding="utf-8")
     print(f"Ground at the tower: {result['site_elevation_m']} m "
           f"(middle half {result['spread_iqr_m'][0]} to {result['spread_iqr_m'][1]} m, "
           f"{result['pixels']} pixels, {result['item']}).")

@@ -74,7 +74,7 @@ def write_run(runs_dir, run_id="SYNTHETIC-drop", **options):
     folder = runs_dir / run_id
     folder.mkdir(parents=True)
     table.to_csv(folder / "telemetry.csv", index=False)
-    (folder / "SYNTHETIC.json").write_text(json.dumps(truth, indent=2))
+    (folder / "SYNTHETIC.json").write_text(json.dumps(truth, indent=2), encoding="utf-8")
     return run_id, truth
 
 
@@ -121,4 +121,4 @@ def write_synthetic_power(folder, speed_ms=5.0, from_deg=270.0, years=(2016, 201
                   f"Dates (month/day/year): 12/01/{year} through 12/31/{year} in UTC",
                   "Elevation from MERRA-2: Average for 0.5 x 0.625 degree lat/lon region = 2.82 meters",
                   "-END HEADER-"]
-        (folder / f"SYNTHETIC_power_{year}-12.csv").write_text("\n".join(header + rows) + "\n")
+        (folder / f"SYNTHETIC_power_{year}-12.csv").write_text("\n".join(header + rows) + "\n", encoding="utf-8")

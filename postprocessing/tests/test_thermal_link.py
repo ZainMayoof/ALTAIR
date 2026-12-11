@@ -130,7 +130,7 @@ def test_cansat_air_is_context_and_text_says_so(config):
     synthetic_maps(config)
     lat, lon = lonlat(LEFT + 20.5 * RES, TOP - 20.5 * RES)
     thermal_link.run_thermal_link(run_table(lat, lon), INFO, {"detected": False}, None, config)
-    text = (config["paths"]["tables"] / INFO["run_id"] / "thermal_link.md").read_text()
+    text = (config["paths"]["tables"] / INFO["run_id"] / "thermal_link.md").read_text(encoding="utf-8")
     assert "neither checks the other" in text
     table = pd.read_csv(config["paths"]["tables"] / INFO["run_id"] / "thermal_link.csv")
     assert np.isnan(table.iloc[0]["cansat_air_c"])          # no landing: no ground air value

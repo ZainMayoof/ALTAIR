@@ -37,7 +37,7 @@ def fixture(tmp_path, request):
 
 
 def load(folder, name):
-    return json.loads((folder / "explorer" / name).read_text())
+    return json.loads((folder / "explorer" / name).read_text(encoding="utf-8"))
 
 
 def test_grid_and_layers_follow_contract(fixture):
@@ -87,19 +87,19 @@ def app_files():
 
 def test_app_uses_no_web_addresses():
     for path in app_files():
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         # The SVG namespace string is a name, not something that is downloaded.
         text = text.replace("http://www.w3.org/2000/svg", "")
         assert not re.search(r"https?://|//cdn|@import", text), path.name
 
 
 def test_app_references_only_files_that_exist():
-    html = (APP / "index.html").read_text()
+    html = (APP / "index.html").read_text(encoding="utf-8")
     for ref in re.findall(r'(?:src|href)="([^"#]+)"', html):
         assert (APP / ref).is_file(), ref
     for path in (APP / "js").glob("*.js"):
-        for ref in re.findall(r'from\s+"(\./[^"]+)"', path.read_text()):
+        for ref in re.findall(r'from\s+"(\./[^"]+)"', path.read_text(encoding="utf-8")):
             assert (path.parent / ref).is_file(), f"{path.name} imports {ref}"
-    css = (APP / "style.css").read_text()
+    css = (APP / "style.css").read_text(encoding="utf-8")
     for ref in re.findall(r'url\("([^"]+)"\)', css):
         assert (APP / ref).is_file(), ref

@@ -18,7 +18,7 @@ MARKERS = [("temp_c", "temperature"), ("pressure_hpa", "pressure"),
 
 @pytest.mark.skipif(not FIRMWARE.exists(), reason="Code/CANSAT.ino is not beside this folder")
 def test_serial_fields_follow_the_firmware(config):
-    text = FIRMWARE.read_text()
+    text = FIRMWARE.read_text(encoding="utf-8")
     start = text.index("void printTelemetry")
     body = text[text.index("{", start):text.index("\nvoid setup")]
     in_firmware = [name for name, marker in sorted(MARKERS, key=lambda m: body.index(m[1]))]

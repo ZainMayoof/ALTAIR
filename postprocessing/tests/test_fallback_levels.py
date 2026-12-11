@@ -90,11 +90,11 @@ def runs(tmp_path_factory):
         dashboard = config["paths"]["dashboard"]
         done[level] = {"ok": ok, "log": log, "run_id": run_id,
                        "scorecard": pd.read_csv(config["paths"]["tables"] / run_id / "scorecard.csv"),
-                       "manifest": json.loads((dashboard / "manifest.json").read_text()),
-                       "images": json.loads((dashboard / "images.json").read_text())
+                       "manifest": json.loads((dashboard / "manifest.json").read_text(encoding="utf-8")),
+                       "images": json.loads((dashboard / "images.json").read_text(encoding="utf-8"))
                        if (dashboard / "images.json").exists() else [],
-                       "flight": json.loads((dashboard / "flight.json").read_text()),
-                       "findings": (dashboard / "explorer" / "findings.json").read_text()
+                       "flight": json.loads((dashboard / "flight.json").read_text(encoding="utf-8")),
+                       "findings": (dashboard / "explorer" / "findings.json").read_text(encoding="utf-8")
                        if (dashboard / "explorer" / "findings.json").exists() else None}
     return config, done
 

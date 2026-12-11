@@ -34,7 +34,7 @@ QUANTITIES = [("temp_c", "Air temperature", "°C", "T2M"),
 
 
 def read_json(path):
-    return json.loads(path.read_text()) if path.exists() else None
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
 # ---------------------------------------------------------------- the CanSat's ground air

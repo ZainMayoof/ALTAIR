@@ -113,7 +113,7 @@ def synthetic_scene(config, name, cloudy_rows):
 def test_scene_log_quicklooks_and_human_review(config):
     scenes = [synthetic_scene(config, "SYNTHETIC-clear", 0),
               synthetic_scene(config, "SYNTHETIC-cloudy", 300)]
-    (cache_folder(config) / "search.json").write_text("{}")
+    (cache_folder(config) / "search.json").write_text("{}", encoding="utf-8")
     report.write_outputs(scenes, {}, config)
     path = config["paths"]["tables"] / "satellite" / "scene_log.csv"
     used = pd.read_csv(path).set_index("scene_id")["used"]
@@ -122,7 +122,7 @@ def test_scene_log_quicklooks_and_human_review(config):
 
     config["paths"]["labels"].mkdir()
     (config["paths"]["labels"] / "scene_review.csv").write_text(
-        "scene_id,use,note\nSYNTHETIC-clear,no,dust seen\n")
+        "scene_id,use,note\nSYNTHETIC-clear,no,dust seen\n", encoding="utf-8")
     report.write_outputs(scenes, {}, config)
     log = pd.read_csv(path).set_index("scene_id")
     assert not log.loc["SYNTHETIC-clear", "used"]

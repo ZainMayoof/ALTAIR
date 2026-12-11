@@ -31,10 +31,10 @@ def test_run_id_rules(config):
 def test_existing_run_is_never_overwritten(config):
     folder = config["paths"]["runs"] / "KEEP"
     folder.mkdir()
-    (folder / "telemetry.csv").write_text("original")
+    (folder / "telemetry.csv").write_text("original", encoding="utf-8")
     with pytest.raises(ValueError, match="already exists"):
         intake.save_run("KEEP", [("telemetry", "telemetry.csv", TELEMETRY.encode())], config)
-    assert (folder / "telemetry.csv").read_text() == "original"
+    assert (folder / "telemetry.csv").read_text(encoding="utf-8") == "original"
 
 
 def test_files_are_saved_under_the_names_the_pipeline_reads(config):
@@ -106,7 +106,7 @@ def test_dropped_files_run_through_the_whole_pipeline(config):
     assert ok, log
     assert (config["paths"]["dashboard"] / "twin_state.json").exists()
     assert (config["paths"]["dashboard"] / "flight.json").exists()
-    flight = json.loads((config["paths"]["dashboard"] / "flight.json").read_text())
+    flight = json.loads((config["paths"]["dashboard"] / "flight.json").read_text(encoding="utf-8"))
     assert flight["flight_detected"] and flight["run_id"] == "UPLOAD-SYNTHETIC"
 
 
@@ -181,7 +181,7 @@ def test_guess_kind_from_name_and_content():
 def test_add_run_command_saves_files_then_analyses(config, tmp_path, monkeypatch):
     """The command-line route into a run folder: python -m altair_post add-run (SYNTHETIC files)."""
     from altair_post import cli
-    (tmp_path / "telemetry.csv").write_text(TELEMETRY)
+    (tmp_path / "telemetry.csv").write_text(TELEMETRY, encoding="utf-8")
     (tmp_path / "IMG_1.jpg").write_bytes(png())
     (tmp_path / "notes.docx").write_bytes(b"not used")
     analysed = []

@@ -16,7 +16,7 @@ def write_power(folder, rows):
               "Elevation from MERRA-2: Average for 0.5 x 0.625 degree lat/lon region = 10.0 meters",
               "-END HEADER-"]
     table = pd.DataFrame(rows, columns=["YEAR", "MO", "DY", "HR", "T2M", "RH2M", "PS"])
-    (folder / "power_SYNTHETIC.csv").write_text("\n".join(header) + "\n" + table.to_csv(index=False))
+    (folder / "power_SYNTHETIC.csv").write_text("\n".join(header) + "\n" + table.to_csv(index=False), encoding="utf-8")
 
 
 def make_config(tmp_path, site_elevation=None):
@@ -165,7 +165,7 @@ def test_pressure_not_compared_without_grid_height(tmp_path):
     folder = config["paths"]["power"]
     write_power(folder, december_hours(20.0, 60.0))
     path = folder / "power_SYNTHETIC.csv"
-    path.write_text("\n".join(l for l in path.read_text().splitlines() if "region" not in l))
+    path.write_text("\n".join(l for l in path.read_text(encoding="utf-8").splitlines() if "region" not in l), encoding="utf-8")
     write_run(config, "SYN", [25.0] * 10)
     pressure = next(q for q in drop_history.past_decembers(config, "SYN")["quantities"]
                     if q["key"] == "pressure_hpa")

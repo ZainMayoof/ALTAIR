@@ -56,7 +56,7 @@ def test_no_run_gives_a_table_and_no_made_up_mass(config):
     assert set(table["height_m"]) == {50.0, 100.0, 150.0, 200.0}
     assert set(table["height_source"]) == {"example height, not a plan"}
     assert {"twin.descent.mass_kg", "twin.descent.drag_coefficient", "release_height_m"} <= set(result["needs"])
-    text = next(p for p in files if p.name == "twin_descent.md").read_text()
+    text = next(p for p in files if p.name == "twin_descent.md").read_text(encoding="utf-8")
     assert "not measured" in text and "Limits" in text and "MCR parachute estimate: 3.83" in text
 
 
@@ -77,7 +77,7 @@ def test_configured_drag_needs_all_three(config):
 
 def test_camera_footprint_not_measured_without_fov(config):
     result, files = run_descent_twin(config)
-    assert "camera.hfov_deg" in next(p for p in files if p.name == "twin_state.json").read_text()
+    assert "camera.hfov_deg" in next(p for p in files if p.name == "twin_state.json").read_text(encoding="utf-8")
     config["camera"]["hfov_deg"] = 60.0
     config["twin"]["descent"]["image_width_px"] = 640
     _, files = run_descent_twin(config)

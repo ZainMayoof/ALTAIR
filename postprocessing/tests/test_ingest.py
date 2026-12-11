@@ -33,7 +33,7 @@ def test_serial_lines_in_firmware_order(config):
     (folder / "serial.txt").write_text(
         "booting...\n"
         "25.0,1015.0,-15.0,1,2,3,0.1,0.2,0.3,0,0,nan,4.9\n"
-        "25.0,1015.0,-15.0,1,2,3,0.1,0.2,0.3,0,0,,4.9,7\n")
+        "25.0,1015.0,-15.0,1,2,3,0.1,0.2,0.3,0,0,,4.9,7\n", encoding="utf-8")
     table, info = load_run("SYNTHETIC-serial", config)
     assert len(table) == 2 and info["skipped_lines"] == 1
     assert table["gx_dps"].iloc[0] == 1 and table["ax_g"].iloc[0] == 0.1
@@ -43,7 +43,7 @@ def test_serial_lines_in_firmware_order(config):
 def test_sd_log_preferred_and_works_without_extras(config):
     run_id, _ = write_run(config["paths"]["runs"])
     (config["paths"]["runs"] / run_id / "sd_log.csv").write_text(
-        "time_ms,packet_no,pressure_hPa,temp_C\n1000,1,1015,25\n2000,2,1015,25\n")
+        "time_ms,packet_no,pressure_hPa,temp_C\n1000,1,1015,25\n2000,2,1015,25\n", encoding="utf-8")
     table, info = load_run(run_id, config)
     assert info["source"] == "sd_log"
     assert table["heading_deg"].isna().all() and table["time_utc"].isna().all()

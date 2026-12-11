@@ -179,6 +179,6 @@ def test_settle_tool_with_step(config):
                               after_temp={"final": 22.0, "tau": 20.0})
     landing = pd.Timestamp("2000-01-01T08:00:00Z") + pd.to_timedelta(truth["landing_t_s"], "s")
     (config["paths"]["runs"] / run_id / "flight_log.yaml").write_text(
-        f"step_time_utc: '{landing.isoformat()}'\n")
+        f"step_time_utc: '{landing.isoformat()}'\n", encoding="utf-8")
     text = environment.settle_test(run_id, config)
     assert "tau 2" in text and "suggestion" in text

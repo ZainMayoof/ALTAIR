@@ -97,7 +97,7 @@ def test_december_search_keeps_its_own_file(config, monkeypatch):
     folder = fetch.cache_folder(config)
     folder.mkdir(parents=True)
     main = folder / "search.json"
-    main.write_text(json.dumps({"request": {"months": [8, 9, 10]}, "scenes": []}))
+    main.write_text(json.dumps({"request": {"months": [8, 9, 10]}, "scenes": []}), encoding="utf-8")
     before = main.read_bytes()
     december = thermal.with_changes(config, months=[12])
     fake = [{"sensor": "landsat", "id": "LC08_SYNTH_20201201_02_T1",
@@ -108,7 +108,7 @@ def test_december_search_keeps_its_own_file(config, monkeypatch):
     found = fetch.search_all(december, name="search_december.json", sensors=["landsat"])
     assert found == fake
     assert main.read_bytes() == before
-    saved = json.loads((folder / "search_december.json").read_text())
+    saved = json.loads((folder / "search_december.json").read_text(encoding="utf-8"))
     assert saved["request"]["months"] == [12] and saved["request"]["sensors"] == ["landsat"]
     assert config["satellite"]["months"] == [8, 9, 10]     # the original is not changed
 

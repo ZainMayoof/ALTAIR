@@ -66,7 +66,7 @@ def test_no_tide_folder_is_not_measured(tmp_path):
 def test_tide_table_is_attached_only_within_the_gap(tmp_path):
     (tmp_path / "t.csv").write_text("time_utc,height_m,station\n"
                                     "2020-08-01T06:30:00Z,1.2,SYNTHETIC\n"
-                                    "2020-09-01T12:00:00Z,0.4,SYNTHETIC\n")
+                                    "2020-09-01T12:00:00Z,0.4,SYNTHETIC\n", encoding="utf-8")
     tide, files = coast.read_tide(tmp_path)
     scenes = pd.DataFrame({"date": ["2020-08-01", "2020-09-01"], "time_utc": ["06:40:00", "06:40:00"]})
     out = coast.attach_tide(scenes, tide, 30)
@@ -75,6 +75,6 @@ def test_tide_table_is_attached_only_within_the_gap(tmp_path):
 
 
 def test_tide_table_with_wrong_columns_is_rejected(tmp_path):
-    (tmp_path / "t.csv").write_text("when,level\n1,2\n")
+    (tmp_path / "t.csv").write_text("when,level\n1,2\n", encoding="utf-8")
     with pytest.raises(ValueError, match="missing columns"):
         coast.read_tide(tmp_path)

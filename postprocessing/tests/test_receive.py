@@ -102,7 +102,7 @@ def test_stock_example_line_is_read(config):
 
 def test_signal_strength_reaches_the_table(config):
     path = config["paths"]["runs"] / "serial.txt"
-    path.write_text(f"{STAMPED}Received: {PACKET} | RSSI: -69 dBm\n")
+    path.write_text(f"{STAMPED}Received: {PACKET} | RSSI: -69 dBm\n", encoding="utf-8")
     table = tidy(read_serial(path, config["ingest"]["serial_fields"],
                              config["ingest"]["serial_pressure_hpa"]), "x", config["timezone"])
     assert table["rssi"].tolist() == [-69.0]
@@ -110,7 +110,7 @@ def test_signal_strength_reaches_the_table(config):
 
 def test_recording_never_overwrites(config, tmp_path):
     path = tmp_path / "serial.txt"
-    path.write_text("keep me")
+    path.write_text("keep me", encoding="utf-8")
     with pytest.raises(FileExistsError):
         save_lines([], path, config)
-    assert path.read_text() == "keep me"
+    assert path.read_text(encoding="utf-8") == "keep me"

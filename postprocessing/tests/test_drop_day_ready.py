@@ -118,7 +118,7 @@ def test_sd_camera_photos_are_timed_from_metadata_and_a_clock_photo(config):
     pd.DataFrame(rows).to_csv(shots / "metadata.csv", index=False)
     # IMG_0001 photographed a clock showing 05:10:05 UTC (the run starts 05:10:00)
     (folder / "flight_log.yaml").write_text(yaml.safe_dump(
-        {"camera_sync": {"file": "IMG_0001.jpg", "utc": "2026-12-10T05:10:05Z", "uncertainty_s": 1}}))
+        {"camera_sync": {"file": "IMG_0001.jpg", "utc": "2026-12-10T05:10:05Z", "uncertainty_s": 1}}), encoding="utf-8")
     results, _ = run_pipeline("MC-MAIN", config, until="images")
     index = results["images"]["index"].set_index("file")
     assert index.loc["IMG_0002.jpg", "time_source"] == "camera log + clock photo"
@@ -183,7 +183,7 @@ def test_readiness_blocks_without_satellite_outputs_and_names_the_level(config):
     from altair_post.readiness import readiness
     folder = config["paths"]["runs"] / "ONLY-LOG"
     folder.mkdir(parents=True)
-    (folder / "flight_log.yaml").write_text("build: B\n")
+    (folder / "flight_log.yaml").write_text("build: B\n", encoding="utf-8")
     text, ok = readiness(config, "ONLY-LOG")
     assert not ok and "BLOCK satellite outputs" in text and "BLOCK outputs/dashboard" in text
     assert "E: no usable telemetry" in text and "tower position" in text
@@ -200,9 +200,9 @@ def test_readiness_finds_level_b(config):
 def test_cli_readiness_exits_non_zero_when_blocked(config, tmp_path):
     from altair_post import cli
     path = tmp_path / "config.yaml"
-    raw = yaml.safe_load((Path(__file__).parents[1] / "config.yaml").read_text())
+    raw = yaml.safe_load((Path(__file__).parents[1] / "config.yaml").read_text(encoding="utf-8"))
     raw["paths"] = {k: str(v) for k, v in config["paths"].items()}
-    path.write_text(yaml.safe_dump(raw))
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     with pytest.raises(SystemExit) as stop:
         cli.main(["readiness", "--config", str(path)])
     assert stop.value.code == 1
@@ -229,7 +229,7 @@ def test_air_profile_needs_a_fast_thermometer(config, tau, allowed):
     if tau is not None:
         folder = config["paths"]["tables"]
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "settle_test.json").write_text(f'{{"quantities": {{"temp_c": {{"tau_s": {tau}}}}}}}')
+        (folder / "settle_test.json").write_text(f'{{"quantities": {{"temp_c": {{"tau_s": {tau}}}}}}}', encoding="utf-8")
     flight = {"detected": True, "release_t_s": 100.0, "landing_t_s": 120.0}     # 20 s descent
     found = air_profile_decision(flight, config)
     assert found["allowed"] is allowed and found["reason"]

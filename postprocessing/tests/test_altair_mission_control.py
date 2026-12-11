@@ -84,7 +84,7 @@ def test_hexstar_format_still_reads(config):
     folder.mkdir(parents=True)
     (folder / "telemetry.csv").write_text(
         "time,temperature,humidity,pressure,altitude\n2026-11-28T08:00:00Z,28.0,,1013.2,3\n"
-        "2026-11-28T08:00:01Z,28.1,,1013.1,4\n")
+        "2026-11-28T08:00:01Z,28.1,,1013.1,4\n", encoding="utf-8")
     table, info = ingest.load_run("HEX", config)
     assert info["source"] == "mission_control" and len(table) == 2
 
@@ -93,7 +93,7 @@ def test_whole_pipeline_on_the_demo_export(config):
     unpack(config)
     results, files = run_pipeline("MC-DEMO", config, until="link")
     assert results["info"]["source"] == "altair_mission_control"
-    text = (config["paths"]["tables"] / "MC-DEMO" / "link.md").read_text()
+    text = (config["paths"]["tables"] / "MC-DEMO" / "link.md").read_text(encoding="utf-8")
     assert "Packet delivery: not measured" not in text and "packets (" in text
-    summary = (config["paths"]["tables"] / "MC-DEMO" / "flight_summary.md").read_text()
+    summary = (config["paths"]["tables"] / "MC-DEMO" / "flight_summary.md").read_text(encoding="utf-8")
     assert "Time basis: onboard flight_ms" in summary
