@@ -811,28 +811,43 @@ const PROOF = {
   projection_all_land: { group: "classes", latest: true, dim: "trend projection" },
 };
 
+// The finding on show: the one picked, else the first, so the map always shows a proof.
+export function currentFinding(app) {
+  const list = app.data.findings || [];
+  return list.find(f => f.id === app.state.finding) || list[0] || null;
+}
+
 const evidence = {
   id: "evidence", title: "Evidence", key: "5",
   scene(app) {
-    const { data, state } = app;
-    const proof = PROOF[state.finding] || null;
-    if (!proof) return { left: findLayer(data, { group: "true_colour", epoch: "after" }) };
+    const { data } = app;
+    const f = currentFinding(app);
+    const photo = findLayer(data, { id: "true_colour_now" }) || findLayer(data, { group: "true_colour", epoch: "after" });
+    if (!f) return { left: photo };
+    const value = f.value === null ? "not measured" : signedIfChange(f);
+    const spread = range(f.low, f.high, f.unit || "");
+    const proof = PROOF[f.id] || null;
+    const caption = { title: f.title, detail: `${value}${spread ? ` · 95% range ${spread}` : ""}${proof ? "" : " · a number, no map"}` };
+    if (!proof) return { left: photo, caption };
     if (proof.latest) {
       const layer = findLayer(data, { group: "classes", year: latestClassYear(data) });
-      return { left: layer, caption: proof.dim ? projectionCaption(data, null) : null };
+      return { left: layer, caption };
     }
     const { group, season, epoch } = proof;
-    return { left: findLayer(data, season ? { group, season, epoch } : { group }) };
+    const layer = findLayer(data, season ? { group, season, epoch } : { group });
+    const heat = group === "heat" || group === "relative_heat";
+    return { left: layer, caption, ...(heat ? { leftBase: photo, alpha: HEAT_ALPHA } : {}) };
   },
   side(app) {
     const { data, state } = app;
     const out = heading("Evidence", "What the results support, and how sure we are.");
     const list = el("ol", { class: "findings" });
+    const current = currentFinding(app);
     for (const f of data.findings) {
-      const chosen = f.id === state.finding;
+      const chosen = current && f.id === current.id;
       const value = f.value === null ? "not measured" : signedIfChange(f);
       const item = el("li", { class: chosen ? "chosen" : null },
-        el("button", { type: "button", onclick: () => { state.finding = chosen ? null : f.id; app.render(); } },
+        el("button", { type: "button", onclick: () => { state.finding = f.id; app.render(); } },
           el("span", { class: `status ${f.status.replace(" ", "-")}`, title: f.status }, SYMBOLS[f.status] || "?"),
           el("span", { class: "finding-title" }, f.title),
           el("span", { class: "finding-value" }, value)));
@@ -848,7 +863,7 @@ const evidence = {
       }
       list.append(item);
     }
-    out.push(list, el("p", { class: "key" }, "● supported  ○ not supported  ◐ unreliable  – not measured"));
+    out.push(list, el("p", { class: "key" }, "● supported  ○ not supported  ◐ unreliable  – not measured   ·   ← → next finding"));
     out.push(scorecardBlock(data));
     return out;
   },

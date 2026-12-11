@@ -74,7 +74,14 @@ function wireKeys() {
     if (event.target.closest("input, textarea")) return;
     const mode = MODES.find(m => m.key === event.key);
     if (mode) setMode(mode.id);
-    else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    else if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && app.state.mode === "evidence") {
+      const list = app.data.findings || [];
+      if (!list.length) return;
+      const at = Math.max(0, list.findIndex(f => f.id === (app.state.finding || list[0].id)));
+      const next = (at + (event.key === "ArrowLeft" ? -1 : 1) + list.length) % list.length;
+      app.state.finding = list[next].id;
+      app.render();
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       if (app.state.mode !== "then_now") setMode("then_now");
       app.ruler.step(event.key === "ArrowLeft" ? -1 : 1);
     } else if (event.key === "Escape") app.note.hide();
