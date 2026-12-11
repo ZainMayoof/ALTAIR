@@ -1,0 +1,2 @@
+time_utc,lat,lon,site_type,temp_c,rh_pct,surface_ir_c,instrument,note
+2026-12-11T07:30:00Z,,,reclaimed,,,,,"replace this row: one row per stop. site_type: reclaimed, original, waterfront or vegetated"

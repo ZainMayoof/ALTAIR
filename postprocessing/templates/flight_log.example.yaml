@@ -1,0 +1,39 @@
+# Copy into data/raw/runs/<run_id>/flight_log.yaml and fill in.
+# Leave a value as null if it was not measured. Do not guess.
+build: B
+camera_used: null
+camera_pointing: down
+release_height_m: null
+release_height_method: null
+release_time_utc: null        # e.g. "2026-12-10T08:15:30Z"
+landing_time_utc: null
+tower_lat: null
+tower_lon: null
+# Handheld reference readings: one at the tower top just before release, one at the landing
+# spot. Times in UTC (Bahrain time minus 3 h). Accuracies from the instrument's manual.
+references:
+  - location: launch            # launch | landing
+    time_utc: null              # e.g. "2026-12-12T08:20:00Z"
+    temperature_c: null
+    rh_pct: null
+    pressure_hpa: null
+    instrument: null            # make and model
+    accuracy_temp_c: null
+    accuracy_rh_pct: null
+  - location: landing
+    time_utc: null
+    temperature_c: null
+    rh_pct: null
+    pressure_hpa: null
+    instrument: null
+    accuracy_temp_c: null
+    accuracy_rh_pct: null
+# The older single-reading form (reference_temperature_c, reference_rh_pct,
+# reference_pressure_hpa, reference_time_utc, reference_location, reference_instrument,
+# reference_accuracy_temp_c, reference_accuracy_rh_pct) is still read.
+step_time_utc: null             # settle test only: when the CanSat was carried from indoors into shade
+sd_clock_zero_utc: null       # UTC time at which the SD log time_ms was 0
+# SD camera photos: with the camera running, photograph a phone or watch showing UTC seconds.
+# file: that photo's name on the SD card; utc: the time shown in it; uncertainty_s: about 1.
+camera_sync: null             # e.g. {file: IMG_0003.jpg, utc: "2026-12-12T08:05:12Z", uncertainty_s: 1}
+clock_sync_notes: null

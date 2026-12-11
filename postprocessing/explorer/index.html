@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ALTAIR: Bahrain Bay, then, now and next</title>
+  <link rel="icon" href="static/favicon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-mode="then_now">
+  <header class="top">
+    <a class="identity" href="#" title="ALTAIR CanSat team">
+      <img src="static/altair_header.svg" alt="ALTAIR, guided by the brightest star" height="44">
+    </a>
+    <nav id="modes" aria-label="Modes"></nav>
+    <span id="data-kind" class="data-kind"></span>
+    <button id="add-data" class="add-data" type="button" title="Add the files from a drop">Add drop data</button>
+  </header>
+
+  <main class="stage">
+    <div class="map-area">
+      <canvas id="map" aria-label="Map of Bahrain Bay"></canvas>
+      <svg id="note" class="note" aria-live="polite"></svg>
+      <p id="position" class="position"></p>
+    </div>
+    <aside id="side" class="side"></aside>
+  </main>
+
+  <footer class="bottom">
+    <svg id="ruler" class="ruler" role="slider" aria-label="Year"></svg>
+  </footer>
+  <p id="errors" class="errors" role="alert"></p>
+
+  <script>
+    // Browsers refuse to load the app's modules from a file:// page, so say
+    // how to open it properly instead of showing an empty page.
+    if (location.protocol === "file:") {
+      document.body.innerHTML = '<main class="problem"><h1>Open the explorer through its small web server</h1>' +
+        '<p>Browsers block this page when it is opened as a file. From the postprocessing folder, run:</p>' +
+        '<pre>python -m altair_post explore</pre></main>';
+    }
+  </script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

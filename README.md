@@ -125,6 +125,23 @@ The ground receiver forwards a comma-separated packet at 9600 baud:
 | 14 | CanSat ID | fixed value `9` |
 
 
+## Post-processing
+
+[`postprocessing/`](postprocessing/) holds the Python pipeline that analyses the
+telemetry, the drop images and the satellite data, and a results dashboard. It
+reads the packets in the order printed by `printTelemetry()` in
+[CANSAT.ino](Code/CANSAT.ino), and a test fails if the two disagree. The order has
+not yet been checked against a packet received from the flying board.
+
+```bash
+cd postprocessing
+python -m altair_post record --run <run_id>    # save the ground station's USB output
+python -m altair_post all --run <run_id>       # quick-look and scorecard
+```
+
+The only flight-related data included is the 28 Nov 2026 ground test, which is
+not a flight. See [postprocessing/README.md](postprocessing/README.md).
+
 ## Bahrain research context and datasets
 
 The planned analysis focuses on Bahrain Bay: compare historical land and water boundaries, estimate reclamation within a fixed study area, and examine current surface conditions. The [Amwaj Islands study, *Impact of urban heat islands on the thermal comfort and cooling energy demand of artificial islands*](https://www.sciencedirect.com/science/article/abs/pii/S2210670715300202), provides related Bahrain research context. Amwaj is a separate case study, not an ALTAIR measurement site or proof of conditions in Bahrain Bay.

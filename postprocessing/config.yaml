@@ -1,0 +1,561 @@
+# All paths, thresholds, coordinates and dates live here.
+timezone: Asia/Bahrain        # UTC+3
+
+paths:                        # relative to this file
+  runs: data/raw/runs
+  satellite_cache: data/raw/satellite
+  power: data/raw/power
+  labels: data/labels
+  processed: data/processed
+  figures: outputs/figures
+  tables: outputs/tables
+  maps: outputs/maps
+  dashboard: outputs/dashboard
+
+hardware:
+  build: B                    # A = Hexstar kit, B = PDR design, C = MCR upgrade
+  onboard_log: false          # team answer, 3 Dec 2026
+  packet_counter: false       # team answer, 3 Dec 2026
+  timed_capture: true         # team answer, 3 Dec 2026
+  # No thermal camera will be flown (team decision, 6 Dec 2026). The scorecard
+  # reports S3 as "not measured". The Landsat surface temperature in the satellite
+  # study is a different thing and stays.
+
+aoi:
+  name: bahrain_bay
+  lat: 26.24717
+  lon: 50.58178
+  half_size_m: 2500           # about 5 x 5 km
+satellite:
+  stac_url: https://planetarycomputer.microsoft.com/api/stac/v1
+  months: [8, 9, 10]          # same season every year; approved 3 Dec 2026
+  start_date: "1984-01-01"
+  end_date: "2026-12-03"      # fixed so that a rebuild finds the same scenes
+  search_tile_cloud_pct: 60   # loose first filter: cloud over the whole tile
+  max_cloud_pct: 10           # final filter: cloud over our study area only
+  download_workers: 8
+  grid_snap_m: 60             # study area edges are rounded out to this
+  haze_mad_factor: 3.0        # how unusual dark-pixel blue must be to flag haze
+  shift_warn_px: 0.5          # co-registration estimate that needs a look
+  shift_reference_years: [2023, 2024, 2025]
+  shift_max_px: 3.0           # larger estimates are treated as failed, not as real
+  coreg_box:                  # old built-up streets, unchanged in quick-looks since 1986
+    lat: 26.22965
+    lon: 50.58430
+    half_size_m: 600
+  quicklook_max_reflectance: 0.35
+  quicklook_per_page: 24
+  sentinel2:
+    collection: sentinel-2-l2a
+    resolution_m: 10
+    min_valid_pct: 90         # share of study area that must be usable
+    grid_offset_m: 0
+    bands: {blue: B02, green: B03, red: B04, nir: B08, swir1: B11, swir2: B12, scl: SCL}
+    offset_from_baseline: 4.0 # from this baseline, reflectance = (DN - 1000) / 10000
+    # SCL: 0 no data, 1 defective, 3 shadow, 8 and 9 cloud, 10 cirrus
+    nodata_classes: [0]
+    cloud_classes: [1, 3, 8, 9, 10]
+    water_class: 6
+    # Before this baseline the cloud mask marks bright sand and roofs as cloud
+    # (about a third of the study area on clear days). For those scenes the
+    # classes below are believed only over the sea, and cloud is measured there.
+    land_cloud_unreliable_below: 4.0
+    land_cloud_unreliable_classes: [8, 9]
+    sea_reference: {worldcover_year: "2021", water_code: 80}
+    offset_check_tolerance_dn: 250   # median DN of water in SWIR1 may sit this far below the offset
+  landsat:
+    collection: landsat-c2-l2
+    resolution_m: 30
+    min_valid_pct: 70         # lower: Landsat 7 stripes remove about 20% after May 2003
+    grid_offset_m: 15         # Landsat pixel edges fall on 15 m, not 0 m
+    bands: {blue: blue, green: green, red: red, nir: nir08, swir1: swir16, swir2: swir22, qa: qa_pixel}
+    thermal_bands: [lwir11, lwir]   # Landsat 8/9, then 4/5/7
+    allowed_tiers: [T1]       # T2 = USGS could not locate the image to full accuracy
+    qa_fill_bit: 0
+    qa_cloud_bits: [1, 2, 3, 4]     # dilated cloud, cirrus, cloud, shadow
+    qa_water_bit: 7
+  worldcover:
+    collection: esa-worldcover
+    asset: map
+# Chosen 8 Dec 2026 from the control scan (control_scan.md, control_scan.png). The north and
+# east coasts near the drop site are reclaimed almost everywhere, so none passed. This is the
+# nearest clean MAINLAND coast with built-up land, farms and sea like Bahrain Bay (20 km west,
+# about half water, 19 ha water-to-land and 4 ha land-to-water). Housing was built on old land
+# inside it, so its apparent built/bare change is partly real: that makes the error limit larger,
+# which is the cautious direction. The nearer Tubli Bay window (10 km) was not used: it is an
+# enclosed lagoon with only 18% water and 22 ha water-to-land, close to the limit.
+control_aoi: scan_26p091N_50p473E
+control_scan:                 # python -m altair_post control-scan: look for un-reclaimed coast
+  # Rules fixed on 8 Dec 2026 BEFORE looking at any scan result.
+  # The north coast near the drop site was asked for first; the scan covers the north half of
+  # Bahrain and Muharraq, plus the west and east coasts down to the older candidates.
+  bbox: {west: 50.30, south: 25.90, east: 50.72, north: 26.36}   # lon/lat degrees
+  half_size_m: 2500           # windows the same size as the study area (5 x 5 km)
+  step_m: 2500                # windows overlap by half
+  min_observed: 0.9           # share of the window seen in both epochs
+  coast_water_share: [0.15, 0.85]   # a window must hold both sea and land to be a coast
+  # A clean control: water that became land AND land that became water each at most this
+  # share of the window (1% = 25 ha; Bahrain Bay lost 608 ha = 24%).
+  clean_max_flip: 0.01
+  acceptable_max_flip: 0.02   # second tier, used only if no window is clean
+  download_workers: 8
+
+control_candidates:           # proposed coasts; check their figures before choosing
+  - {name: scan_26p091N_50p473E, lat: 26.0910, lon: 50.4732, half_size_m: 2500}   # west coast mainland (chosen)
+  - {name: scan_26p136N_50p398E, lat: 26.1356, lon: 50.3982, half_size_m: 2500}   # west coast island, mostly desert
+  - {name: west_coast_zallaq_south, lat: 26.0000, lon: 50.4870, half_size_m: 2500}
+  - {name: west_coast_south, lat: 25.9200, lon: 50.5150, half_size_m: 2500}
+  - {name: east_coast_south, lat: 25.9600, lon: 50.6150, half_size_m: 2500}
+
+analysis:
+  # Epochs: null means "propose from the yearly water series" (marked provisional).
+  before_epoch: [1997, 2001]  # approved by the team 8 Dec 2026
+  after_epoch: [2022, 2026]   # approved by the team 8 Dec 2026
+  epochs_approved: true
+  epoch_length_years: 5
+  baseline_years: 10          # first years used to describe the unchanged coast
+  min_scenes_per_year: 3      # fewer than this is plotted but not used to find onset
+  onset_drop_pct: 3.0         # water fraction this far below baseline counts as change
+  water_occurrence: 0.5       # a pixel is water if water in at least this share of scenes
+  otsu_limits: [-0.3, 0.5]    # per-scene MNDWI threshold outside this is replaced by 0
+  vari_min_denominator: 0.01  # VARI is NaN where green + red - blue is this small (reflectance); report only
+  rules:                      # method A, chosen before comparing with any reference
+    vegetation_ndvi: 0.2
+    bare_brightness: 0.28     # mean visible reflectance; brighter land = bare/reclaimed
+  forest:                     # method B
+    trees: 100
+    min_leaf: 5
+    samples_per_class: 4000
+    edge_erosion_px: 1
+    block_m: 1000
+    folds: 5
+    training_year: 2021
+    # Which satellite the forest learns from. The maps are made from Landsat, so training on
+    # Landsat avoids applying a Sentinel-2 model to another sensor (8 Dec 2026: Sentinel-2 and
+    # Landsat agreed on bare land only 22% of the time). Both are trained and compared on every
+    # run (training_sensor_comparison.csv); this picks the one used for the Landsat maps.
+    # Sentinel-2 maps always use the Sentinel-2-trained model. The Landsat model learns from one
+    # composite per Landsat sensor of the training year (Landsat 7 and Landsat 8/9 in 2021).
+    # Chosen 8 Dec 2026 from the comparison: on the same 2021 Landsat pixels it agreed with
+    # WorldCover 88% (Sentinel-2 model 79%, bare F1 0.81 against 0.58), and same-year Landsat 7
+    # against Landsat 8/9 maps agreed 90% (Sentinel-2 model 87%).
+    training_sensor: landsat  # landsat | sentinel2
+    landsat_labels:           # WorldCover 2021 (10 m) turned into 30 m Landsat labels
+      purity: 0.75            # keep a 30 m pixel only if one class covers at least this share
+      edge_erosion_px: 0      # purity already drops mixed edge pixels; 1 px here would remove 30 m more
+    seed: 1
+  primary_method: forest      # rules | forest
+  bootstrap_samples: 200
+  yearly_bootstrap_samples: 50
+  validation:
+    points_per_epoch: 250
+    min_per_class: 30
+    chip_half_size_m: 600     # labelling pictures are 1.2 km wide, so the surroundings show
+    points_per_page: 12       # each point gets a Landsat and (after epoch) a Sentinel-2 picture
+    seed: 2
+  shoreline:
+    min_body_px: 20           # smaller water bodies or islands are ignored
+    min_line_m: 300
+    transect_spacing_m: 50
+    transect_max_m: 3000
+crs: EPSG:32639               # UTM 39N
+release_height_m: null        # Released from the 50th floor (the Sky Bridge between the two towers;
+                              # team, 11 Dec 2026). Its height above ground is not published: the
+                              # building is 201 m to the top (SOM), so the floor is below that. Fill in
+                              # only with a measured value (tape, laser or the hotel's drawings);
+                              # on the day the pressure sensor measures it anyway.
+# Four Seasons Bahrain Bay: the team confirmed the drop is from this hotel (11 Dec 2026).
+# lat/lon from latlong.net ("Four Seasons Hotel Manama"), 12 m from the old AOI-centre value.
+# Which side of the tower the CanSat leaves from is not known: release_offset_m is how far
+# from the centre any side can be, estimated on the Sentinel-2 10 m photo (tower and its
+# shadow span about 80 m). The landing model spreads the release over a circle this size.
+tower: {lat: 26.247198, lon: 50.581902, height_m: 201, release_offset_m: 40}
+camera:
+  hfov_deg: null              # measure; do not assume silently
+  pointing: down              # down | side
+
+ingest:
+  # File names looked for in a run folder, in order of preference.
+  sd_log_files: [sd_log.csv]
+  mission_control_files: [telemetry.csv]
+  serial_files: [serial.txt, serial.log]
+  # telemetry.csv from Altair Mission Control (columns received_at, sequence, flight_ms, ...) is
+  # detected from its header; no setting is needed for it.
+  # Order of the values inside the packet, as printed by printTelemetry() in
+  # Code/CANSAT.ino (ZainMayoof/ALTAIR): gyro before acceleration, humidity near the
+  # end, then the radio id (always 9 over LoRa, absent over USB). This is the source
+  # code, not yet checked against a raw line received from the flying board.
+  # "Received:" and "| RSSI: ... dBm" (TEST_LoRaReceiver.ino) are handled by the reader.
+  serial_fields: [temp_c, pressure_hpa, alt_firmware_m, gx_dps, gy_dps, gz_dps,
+                  ax_g, ay_g, az_g, lat, lon, rh_pct, rail_5v, radio_id]
+  # A line whose pressure is missing or outside this (BMP180 range) is not accepted,
+  # so a packet in another order is not silently mislabelled. The raw line is kept.
+  serial_pressure_hpa: [300, 1100]
+  # CanSat id expected in each Altair Mission Control packet (column "team"). 2 is TEAM_ID in
+  # Altair_Flight_v1.2/*/Protocol.h on main (Dec 2026). Packets with another id are counted
+  # in the QC summary but never dropped. null: not checked.
+  expected_radio_id: 2
+  session_file: session.json
+  mission_file: mission.json       # Altair Mission Control export: name, start, end, launch pressure baseline
+  events_file: events.json         # Altair Mission Control export: operator markers (armed, release, landing)
+  raw_serial_file: raw_serial.log  # Altair Mission Control export: kept, not read
+  flight_log_file: flight_log.yaml
+  images_dir: images
+  thumbnails_dir: thumbnails
+
+intake:                      # files added with: python -m altair_post add-run
+  max_file_mb: 50             # one file larger than this is refused
+  max_images: 600             # about 2 per second for 5 minutes
+  image_extensions: [".jpg", ".jpeg", ".png"]
+  run_id_pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"   # letters, digits, - and _ (safe on macOS and Windows)
+
+receiver:                     # python -m altair_post record --run <run_id>   (optional: live recording)
+  port: null                  # null = use the only USB serial port that is plugged in
+  baud: 9600                  # Serial.begin(9600) in GROUND_STATION.ino
+  silence_warn_s: 5.0         # say so if nothing arrives for this long
+
+imu:                          # MPU6050 settings in the supplied firmware
+  accel_range_g: 2.0
+  gyro_range_dps: 250.0
+  limit_fraction: 0.95        # flag values at or above this share of full scale
+
+qc:
+  gap_s: 1.5
+  supply_jump_v: 0.3          # change between two packets
+  ranges:                     # values outside these are flagged, never removed
+    temp_c: [-10, 60]
+    rh_pct: [0, 100]
+    pressure_hpa: [900, 1100]
+    lat: [25.5, 26.5]         # Bahrain
+    lon: [50.2, 50.9]
+
+flight:
+  drop_min_m: 2.0             # MCR release trigger
+  drop_window_s: 5.0          # the fall must happen within this time
+  falling_rate_ms: 1.5        # faster than this downwards counts as falling
+  accel_event_g: 0.5          # acceleration change that supports release or landing
+  accel_window_s: 3.0
+  landed_settle_s: 3.0        # ignore this long after landing before reading ground pressure
+  ground_window_s: 30.0       # length of the stationary ground readings
+  carry_up_rise_m: 2.0
+  steady_skip_s: 1.0          # left out of the descent-rate fit just after release
+  steady_min_height_m: 1.0
+
+requirements:
+  pdr_descent_ms: [5.0, 11.0]
+  images_per_s: 2.0
+  metadata_share: 0.95
+  thermal_frames: 5
+  readings_per_s: 1.0
+  packet_share: 0.8
+  thumbnails: 2
+  image_categories: 3
+  satellite_datasets: 2
+
+environment:
+  site_elevation_m: 3.0       # Copernicus 30 m model, median of land near the tower (middle half 1.8-4.8 m);
+                              # python -m altair_post site-elevation, outputs/tables/satellite/site_elevation.json
+  rain_days: 30
+  # Ground readings of temperature (BMP180, field 1) and humidity (DHT11, field 12) only.
+  # Pressure keeps flight.landed_settle_s (3 s) and flight.ground_window_s: unchanged.
+  ground_window:
+    settle_s: 45              # wait after landing before trusting T/RH. Provisional: about 4 response
+                              # times if the response time is ~10 s. Replace with the bench test
+                              # (python -m altair_post settle-test --run <run_id>).
+    window_s: 60              # length of the window that is averaged
+    search_s: 240             # look for a steady window only up to this long after landing
+                              # (or before carry-up). Caps how much sun heating can creep in.
+    step_s: 5                 # how far the candidate window moves each try
+    min_readings: 30          # fewer readings than this in a window: "too few readings"
+    steady_limit_per_min:     # absolute least-squares slope inside the window must be below this
+      temp_c: 0.6             # = 0.1 degC per 10 s
+      rh_pct: 6.0             # = 1 %RH per 10 s
+    heating_limit_c_per_min: 0.2   # temperature rising faster than this over the whole search
+                                   # period after landing is flagged as likely enclosure heating
+  accuracy:                   # from datasheets; null means "not set", then no pass/fail verdict
+    dht11_rh_pct: 5.0         # DHT11 datasheet, +-5 %RH (team instructions, 6 Dec 2026). Verify
+                              # against the datasheet of the module we have.
+    bmp180_temp_c: null       # fill from the Bosch BMP180 datasheet; do not guess
+  reference:
+    max_time_gap_s: 300       # a reference reading further than this from the window is not compared
+  settle_test:                # python -m altair_post settle-test --run <run_id>
+    fit_max_s: 600            # use readings up to this long after the step (the test is 5 min)
+    min_readings: 10          # fewer readings after the step: no fit
+
+images:
+  manifest_file: images_manifest.csv
+  extensions: [".jpg", ".jpeg", ".png"]
+  # Capture time from the file name, UTC, e.g. 20261210T081530.250Z
+  filename_time_pattern: "(\\d{8}T\\d{6}(?:\\.\\d+)?)Z?"
+  filename_time_uncertainty_s: 1.0   # assumed; override in flight_log.yaml
+  camera_ms_pattern: "ms(\\d+)"      # camera millisecond counter, e.g. IMG_ms81234.jpg
+  number_pattern: "IMG_(\\d+)"       # image number, matched to image_count in the SD log
+  # The SD camera (Altair_ESP32_CAM on main) writes IMG_0001.jpg ... and metadata.csv
+  # (filename, boot_ms, mission_ms, size_bytes, mode) in each MISSION_### folder. Its clock is
+  # not UTC: a time needs camera_sync in flight_log.yaml (a photo of a UTC clock, by file name).
+  camera_log_file: metadata.csv      # put it in the run's images/ folder, beside the photos
+  # Radio thumbnails in the Altair Mission Control ZIP: thumbnails/<camera boot>_<image>.jpg
+  thumbnail_name_pattern: "^(\\d+)_(\\d+)$"
+  interpolation_max_gap_s: 3.0
+  # Provisional until set from real sharp and blurred test photos
+  # (python -m altair_post blur-threshold --sharp DIR --blurred DIR)
+  analysis_width_px: 640
+  min_sharpness: 60.0
+  max_clipped_fraction: 0.25
+  # Provisional until set from real test photos taken in haze or with a fogged lens: RMS contrast
+  # (standard deviation of the grey image, 0 to 1). Flagged images are kept and marked.
+  min_contrast: 0.05
+  rh_context_max_gap_s: 10.0   # humidity further than this from the image time is not attached
+                               # (the DHT11 is read about every 2.5 s and lags by many seconds)
+  contact_columns: 6
+  export_width_px: 1280
+  thumbnail_width_px: 320
+
+georef:
+  gcp_file: gcp.csv
+  lens_file: lens.json
+  checkerboard_inner_corners: [9, 6]
+  checkerboard_square_mm: 25.0
+  ransac_threshold_m: 3.0
+  min_points: 4
+  max_output_px: 2000
+
+surfaces:                     # drop-image classification
+  labels_file: image_labels.csv
+  work_width_px: 640
+  segments: 300
+  compactness: 10.0
+  trees: 200
+  folds: 5
+  min_images: 10              # fewer labelled images than this is flagged as too few
+  exclude_low_contrast_labels: true   # labels on low-contrast images (images.min_contrast) are not used for training
+  prefill:                    # label --prefill: satellite class suggested for each superpixel
+    min_coverage: 0.5         # a patch gets a suggestion only if this share of it lies on classified satellite pixels
+  seed: 3
+  rules:
+    shadow_value: 0.15
+    vegetation_excess_green: 0.08
+    vegetation_vari: 0.10       # provisional: used only to report VARI against excess green
+    water_hue: [0.40, 0.72]
+    bare_hue: [0.04, 0.17]
+    bare_value: 0.45
+
+dashboard_picture:            # real satellite photo exported for the explorer
+  sensor: sentinel2           # 10 m, the sharpest archive we have
+  years: [2025, 2026]         # recent clear scenes (same months as the study)
+  low_percentile: 1           # brightness stretch, the same for all three colours
+  high_percentile: 99.5
+  gamma: 0.8                  # below 1 brightens the dark sea a little
+
+coast_check:                  # python -m altair_post coast-check (after the change stage)
+  # Bahrain Bay has shallow flats, so the water edge moves with the tide. Sometimes-water is
+  # a pixel that was water in some scenes and land in others. Band set by the instructions of
+  # 6 Dec 2026. It is drawn as a hatched layer, never added as a class or to the change matrix.
+  sometimes_water: [0.2, 0.8]
+  min_observed_share: 0.8     # a scene counts in the yearly spread only if this share of the area is clear
+  tide_folder: data/raw/tide  # CSV with time_utc, height_m, station (you provide it; nothing is downloaded)
+  tide_max_gap_min: 30        # a scene is matched to a tide reading only if one is this close
+
+index_check:                  # report only, nothing here changes a classification
+  sensor: sentinel2
+  years: [2026, 2026]         # the year of the recent Sentinel-2 class map (after epoch, last year)
+  worldcover_year: "2021"     # the newest WorldCover map; older than the imagery
+
+mosaic:                       # composite of the descent frames, on one common plane
+  enabled: true
+  orb_features: 1500          # feature points per frame for matching neighbouring frames
+  match_ratio: 0.75           # Lowe ratio test (standard value from the ORB/SIFT literature)
+  ransac_px: 3.0              # homography inlier distance, pixels of the working image
+  min_inliers: 25             # provisional: fewer matched points than this means no alignment
+  min_inlier_ratio: 0.3       # provisional
+  scale_range: [0.5, 2.0]     # a step between neighbouring frames outside this scale is rejected
+  max_skip: 3                 # try up to this many earlier aligned frames when the neighbour fails
+  min_frames: 2               # fewer aligned frames than this: no composite
+  max_canvas_px: 700          # the composite is scaled down to fit this, to bound memory
+  edge_px: 3                  # pixels trimmed from the edge of each warped frame
+  weight_by_height: true      # lower frames carry more detail: weight 1 / height when known
+  low_confidence_share: 0.6   # provisional: winning class share below this is low confidence
+
+scales:
+  resolutions_m: [0.5, 1, 3, 10, 30]
+  min_coverage: 0.9           # share of a satellite pixel the photo must cover
+  min_pixels: 20              # fewer covered satellite pixels than this: no comparison, side by side only
+  purity_high: 0.9            # a pixel is "pure" when one CanSat class fills at least this share
+  purity_low: 0.5             # and "mixed" when the largest class fills less than this share
+
+thermal:                      # satellite surface temperature (Landsat only). No thermal camera flies.
+  # Owned by satellite/thermal.py and twin/coast.py (stage: python -m altair_post thermal).
+  # Landsat surface temperature is the temperature of the surface, not of the air.
+  extra_months: [12]          # December scenes, searched and logged separately; never used for land classes
+  december_search_file: search_december.json   # beside search.json in the satellite cache
+  # December is cloudy: no December scene in 1997-2001 or 2022-2026 has under 10% cloud over the
+  # study area (scene_log_december.csv, 8 Dec 2026). So December uses wider year windows. The
+  # cloud limit is NOT relaxed. Each pixel still takes the land class of its August to October
+  # epoch, and a pixel is used in a scene only if that scene agrees it is water or land.
+  december_epochs:
+    before: [1986, 2003]      # 5 accepted scenes; mostly before the main 2003-2011 reclamation
+    after: [2013, 2025]       # 8 accepted scenes; after reclamation (first lasting change 2011)
+  # A class or place is measured in a scene only if at least this share of its pixels
+  # has a temperature there (assumption, same 0.5 as the older surface_temperature table).
+  min_valid_share: 0.5
+  # Landsat thermal pixels are 100 m (Landsat 8/9) or 120 m (Landsat 5) wide, delivered on the
+  # 30 m grid. Class pixels this close to another class are left out of class temperatures so
+  # that a 30 m class is not mostly measuring its neighbour (assumption: 2 px = 60 m, about half
+  # a thermal pixel).
+  class_core_erosion_px: 2
+  # Open-water reference for "relative heat": water pixels this far inside the water
+  # (assumption: 4 px = 120 m, one Landsat 5 thermal pixel) so that the shore does not warm it.
+  water_reference_erosion_px: 4
+  min_water_reference_px: 50  # fewer open-water pixels than this: relative heat not measured
+  # A place smaller than this (core pixels) is "not measured": 22 px of 30 m is about two
+  # 100 m thermal pixels, the least that is more than one blurred thermal value (assumption).
+  min_place_px: 22
+  bootstrap_samples: 200
+  seed: 4
+  temperature_limits_c:       # colour range of the maps only; values are never clipped
+    aug_oct: [25, 55]
+    december: [10, 35]
+
+site_elevation:               # python -m altair_post site-elevation (Copernicus 30 m model)
+  radius_m: 300               # land pixels this close to the tower
+  min_m: 0.5                  # at or below: sea
+  max_m: 20                   # at or above: a building, not the ground
+  min_pixels: 10
+
+drop_history:                 # The drop page: drop-day air and the drop site against history
+  months: [12]                # past months of NASA POWER to compare with (the drop is in December)
+  window_h: 1                 # past hours within this many hours of the drop's local hour
+  min_hours: 30               # fewer past hours than this: not measured
+  min_readings: 5             # ground readings needed when no steady window was accepted
+  site_radius_m: 100          # land-cover history around the drop site (tower until confirmed)
+
+thermal_link:                 # CanSat drop beside satellite surface temperature (stage thermal-link)
+  # Owned by thermal_link.py. Reads the maps written by the thermal stage; computes no new LST.
+  # The CanSat measures AIR (BMP180 inside the can); Landsat measures the SURFACE. They are shown
+  # side by side as context. Neither validates the other.
+  seasons:                    # thermal-stage maps used, after epoch only (present-day conditions)
+    aug_oct: thermal_aug_oct_after.npz
+    december: thermal_december_after.npz
+  # The drop is confirmed to be from the Four Seasons tower (see tower: above). The CanSat
+  # has no GPS, so the tower is the drop position, uncertain by tower.release_offset_m.
+  tower_confirmed: true
+  point_radius_m: 100         # a point takes the median LST within this radius: about one
+                              # Landsat 8/9 thermal pixel (100 m), so one value is not a lucky pixel
+  native_thermal_m: 100       # Landsat 8/9 TIRS pixel; Landsat 7 ETM+ 60 m, Landsat 5 TM 120 m.
+                              # Most after-epoch scenes are Landsat 8/9. Used to count how many
+                              # independent thermal values a number rests on.
+  power_max_gap_h: 1.0        # a NASA POWER hour further than this from the landing is not shown
+  crop_half_m: 600            # half width of the LST picture around the drop place
+
+transect:                     # team's ground readings at fixed stops (stage: python -m altair_post transect)
+  # Owned by transect.py. Template: templates/transect.example.csv. Optional in a run folder.
+  file: transect.csv
+  site_types: [reclaimed, original, waterfront, vegetated]
+  min_stops_for_interval: 3   # fewer stops of one type: listed one by one, no interval
+  bootstrap_samples: 2000
+  seed: 5
+
+projection:                   # what the reclaimed land may become (stage: python -m altair_post projection)
+  # Owned by satellite/projection.py. Extends past trends only; knows nothing of real plans.
+  first_year: 2013            # first Landsat 8 year (team choice 8 Dec 2026). 2011-2012 have only a few
+                              # striped Landsat 7 scenes and a sensor jump in built-up; they are mapped
+                              # and saved, but not used for rates
+  min_scenes_per_year: 3      # years with fewer accepted scenes are left out (one scene = one tide)
+  step_years: 5               # rates per 5 years: one-year steps would mostly measure classifier flicker
+  persist_years: 2            # a class counts only if it holds this many available years in a row
+  backtest:
+    fit: [2013, 2021]         # rates fitted on these years only ...
+    check: [2026]             # ... then used to predict this year, which the fit never saw
+  max_backtest_error_pts: 10  # assumption: a class share missed by more than this (percentage
+                              # points) in the backtest marks the projection "not reliable"
+  horizons: [2031, 2036]      # must be whole steps after the last mapped year
+  block_m: 300                # assumption: bootstrap resamples 300 m blocks, not single pixels,
+                              # because neighbouring pixels change together
+  bootstrap_samples: 500
+  seed: 5
+
+twin:                         # descent and landing models: calibrated scenario models, not live simulations
+  enabled: true
+  descent:
+    # Unknown values stay null until the team measures them. With them null the
+    # twin only shows examples built from numbers seen in team documents.
+    # Values below are from CDR v1.3.1 (the source of truth). They are design values, not
+    # measurements: weigh the flight CanSat with its parachute fitted and replace them.
+    mass_kg: 0.53                  # CDR s8 calc table: total descending mass, CanSat + parachute
+    mass_kg_candidates: [0.50]     # CDR s8/s9 design mass (s18 frozen identifier)
+    mass_budget_kg: 0.315          # CDR s5 budget, excludes the parachute, +- 0.025: not a descending mass
+    canopy_diameter_m: 0.764       # CDR s9: 2 * 1.20 / pi, hemispherical, projected
+    canopy_area_m2: null           # alternative to the diameter
+    area_reference: projected      # projected | flat: Cd only has meaning with this
+    drag_coefficient: 0.75         # CDR s8/s9, assumed, not measured
+    canopy_flat_diameter_m: 1.20   # CDR s17/s18
+    canopy_alternatives:           # other values quoted by the CDR, also tried and reported
+      - {name: "CDR s18 stated projected diameter 0.70 m", diameter_m: 0.70, area_reference: projected}
+    drag_examples:                 # drag areas quoted in team documents, shown as examples only
+      - {name: "CDR: Cd 0.75 on the 0.696 m projected diameter", cd: 0.75, diameter_m: 0.696, area_reference: projected}
+      - {name: "MCR value Cd 1.5 on the CDR 0.696 m projected diameter", cd: 1.5, diameter_m: 0.696, area_reference: projected}
+      - {name: "PDR 0.84 m canopy with the CDR Cd 0.75", cd: 0.75, diameter_m: 0.84, area_reference: not stated}
+      - {name: "Parachute session: Cd 0.8 on 1.20 m flat cloth", cd: 0.8, diameter_m: 1.20, area_reference: flat}
+    example_heights_m: [50, 100, 150, 200]   # used only while release_height_m is null
+    air_density_kgm3: 1.225        # CDR s8 value; a run's own pressure and temperature replace it. (about 1013 hPa, 24 C); a run's own pressure and temperature replace it
+    gravity_ms2: 9.81
+    residual_flag_ms: 1.5          # descent rate differing from the twin by more than this is flagged
+    max_flagged_share: 0.25        # assumption: more flagged speed samples than this means the model is not supported
+    max_rmse_m: 3.0                # assumption: height residual above this (pressure height is noisy) is not supported
+    max_speed_uncertainty_share: 0.25   # assumption: a 95% range wider than this share of the speed is not supported
+    plot_margin_s: 10              # seconds of flight data shown before release and after landing
+    curve_step_s: 1.0              # time step of the what-if curves
+    whatif:                        # the explorer only picks from this grid
+      drag_area_m2: [0.10, 1.00, 0.05]
+    min_fit_points: 4              # two parameters are fitted: fewer points than this is not fitted
+    min_height_m: 1.0              # readings at or below this height are the landing, not the fall
+    release_shift_s: 1.0           # the release time is only known to about one packet
+    image_width_px: 320            # CDR s23 bench test frame 320x240; for pixel size on the ground; needs camera.hfov_deg too
+    reference_speeds:              # documents to compare with; they disagree
+      - {key: cdr_target, range_ms: [5.0, 7.37], source: "CDR slide 8, selected team target"}
+      - {key: mcr_estimate, speed_ms: 3.83, source: "MCR parachute estimate, out of date"}
+  landing:                      # needs the POWER files; shares of the tower also need release_height_m
+    samples: 5000
+    seed: 3
+    event_date: null               # drop day, e.g. "2026-12-12", set when confirmed
+    days_either_side: 7
+    wind_window_local: ["08:00", "16:00"]
+    wind_reference_height_m: 10
+    shear_exponent: [0.10, 0.30]   # assumption, power-law wind increase with height, sampled
+    turbulence_sigma: 0.25         # assumption, lognormal spread on wind speed
+    ellipse_share: 0.95
+    tower_radii_m: [100, 200, 300]
+    years: [2016, 2025]            # POWER Decembers used as the wind climatology
+    time_step_s: 0.25              # step of the drift integration
+    points_exported: 1000          # landing points per height written for the explorer
+    drift_percentiles: [50, 95]
+  coast:                           # what-if model of Aug to Oct land surface temperature (run by the thermal stage)
+    enabled: true
+    # Predictors come from the after-epoch Landsat median image; brightness is the mean visible
+    # reflectance, as in analysis.rules. Distance to water is in metres from the epoch water map.
+    predictors: [ndvi, mndwi, ndbi, brightness, distance_to_water_m]
+    # Team choice 8 Dec 2026, made AFTER seeing the results: the linear model failed the gate
+    # (block-CV R2 0.40) and the forest passed (0.70), so the forest became primary. Reports
+    # must say this was decided after seeing the results.
+    primary_model: forest          # linear | forest (the other one is the comparison)
+    primary_choice_note: "Chosen by the team on 8 Dec 2026 after seeing the results: the linear model failed the accuracy gate, the forest passed."
+    min_profile_px: 22             # a class lends its median predictors only with at least this many
+                                   # pixels (assumption: same as thermal.min_place_px, about two thermal pixels)
+    trees: 100
+    min_leaf: 20
+    block_m: 1000                  # spatial blocks for cross-validation, as analysis.forest.block_m
+    folds: 5
+    min_cv_r2: 0.5                 # assumption: scenarios are only produced above this
+    min_patch_px: 4                # scenarios changing fewer pixels than this are refused
+    bootstrap_samples: 200
+    seed: 6
+    target_area: reclaimed         # reclaimed (water before, land after) | study (all land)
+    scenarios:                     # share = part of the target-area pixels of the "from" class
+      - {name: bare_to_vegetation_10, from: bare_reclaimed, to: vegetation, share: 0.10, placement: nearest_water}
+      - {name: bare_to_vegetation_25, from: bare_reclaimed, to: vegetation, share: 0.25, placement: nearest_water}
+      - {name: bare_to_vegetation_50, from: bare_reclaimed, to: vegetation, share: 0.50, placement: nearest_water}
+      - {name: bare_to_built_50, from: bare_reclaimed, to: built_up, share: 0.50, placement: random}
+      - {name: built_to_vegetation_10, from: built_up, to: vegetation, share: 0.10, placement: random}
+      - {name: built_to_vegetation_25, from: built_up, to: vegetation, share: 0.25, placement: random}
+      - {name: brighter_built_surfaces, from: built_up, brightness_add: 0.05, share: 0.50, placement: random}
+      - {name: water_channel_5, from: bare_reclaimed, to: water, share: 0.05, placement: nearest_water}

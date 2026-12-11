@@ -1,0 +1,23 @@
+{
+  "release_height_m": 100.0,
+  "descent_rate_ms": 7.0,
+  "ground_hpa": 1015.0,
+  "temp_c": 28.0,
+  "release_t_s": 170.0,
+  "landing_t_s": 184.28571428571428,
+  "packets_sent": 258,
+  "drop": true,
+  "synthetic": true,
+  "note": "SYNTHETIC sample drop, not measured",
+  "generator": "tests/synthetic.py synthetic_drop",
+  "options": {
+    "release_height_m": 100.0,
+    "descent_rate_ms": 7.0,
+    "ground_hpa": 1015.0,
+    "temp_c": 28.0,
+    "interval_s": 0.95,
+    "noise_hpa": 0.03,
+    "sensor_noise": 0.1,
+    "seed": 1
+  }
+}
