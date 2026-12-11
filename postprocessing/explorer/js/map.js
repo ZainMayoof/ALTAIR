@@ -97,10 +97,13 @@ export class MapView {
     c.fillStyle = PAPER;
     c.fillRect(0, 0, this.width, this.height);
     c.imageSmoothingEnabled = false;   // keep satellite pixels square
-    const { left, right, swipe, dim, overlay, lines = [], markers = [], labels = [], outline, caption } = this.scene;
-    if (left) this.drawLayer(left);
-    if (swipe && right) this.drawSwiped(right);
-    else if (right && !swipe) this.drawLayer(right);
+    const { left, right, swipe, dim, overlay, lines = [], markers = [], labels = [], outline, caption,
+            leftBase, rightBase, alpha = 1 } = this.scene;
+    // A coarse layer (surface heat, 100 m) can sit see-through on a sharper photo of the same years.
+    if (leftBase) this.drawLayer(leftBase);
+    if (left) this.drawLayer(left, leftBase ? alpha : 1);
+    if (swipe && right) this.drawSwiped(right, rightBase, alpha);
+    else if (right && !swipe) this.drawLayer(right, rightBase ? alpha : 1);
     if (overlay) this.drawGridImage(overlay);
     if (dim) this.drawHatch(dim);
     if (outline) this.drawOutline(outline);
@@ -125,14 +128,16 @@ export class MapView {
     return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
   }
 
-  drawLayer(layer) {
+  drawLayer(layer, alpha = 1) {
     if (!layer || !layer.image) return;
     const r = this.layerRect(layer);
+    this.context.globalAlpha = alpha;
     this.context.drawImage(layer.image, r.x, r.y, r.w, r.h);
+    this.context.globalAlpha = 1;
   }
 
   // The right-hand picture is shown only to the right of the swipe line.
-  drawSwiped(layer) {
+  drawSwiped(layer, base = null, alpha = 1) {
     const c = this.context;
     const x = this.swipe * this.width;
     c.save();
@@ -141,7 +146,8 @@ export class MapView {
     c.clip();
     c.fillStyle = PAPER;
     c.fillRect(x, 0, this.width - x, this.height);
-    this.drawLayer(layer);
+    if (base) this.drawLayer(base);
+    this.drawLayer(layer, base ? alpha : 1);
     c.restore();
   }
 

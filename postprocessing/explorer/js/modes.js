@@ -292,6 +292,8 @@ function changeNote(data) {
 
 // ------------------------------------------------------------- heat
 
+const HEAT_ALPHA = 0.62;   // heat colours stay readable, streets and coast show through
+
 const heat = {
   id: "heat", title: "Heat", key: "2",
   scene(app) {
@@ -300,8 +302,13 @@ const heat = {
     const pick = epoch => findLayer(data, { group, season: state.season, epoch });
     const markers = (data.tables.transect_stops || []).filter(r => r.lat != null && r.lon != null)
       .map(r => ({ lat: r.lat, lon: r.lon, label: `${r.site_type}: air ${show(r.temp_c, "°C")}` }));
-    if (group === "priority") return { left: findLayer(data, { group: "priority" }), markers };
-    return { left: pick("before"), right: pick("after"), swipe: { left: "then", right: "now" }, markers };
+    // Heat is measured in 100 m Landsat pixels. It is drawn see-through on a sharper photo of the
+    // same time: Landsat 30 m for the old years, Sentinel-2 10 m for today.
+    const photoThen = findLayer(data, { group: "true_colour", epoch: "before" });
+    const photoNow = findLayer(data, { id: "true_colour_now" }) || findLayer(data, { group: "true_colour", epoch: "after" });
+    const seeThrough = { leftBase: photoThen, rightBase: photoNow, alpha: HEAT_ALPHA };
+    if (group === "priority") return { left: findLayer(data, { group: "priority" }), markers, leftBase: photoNow, alpha: HEAT_ALPHA };
+    return { left: pick("before"), right: pick("after"), swipe: { left: "then", right: "now" }, markers, ...seeThrough };
   },
   side(app) {
     const { data, state } = app;
@@ -319,7 +326,8 @@ const heat = {
     }
     out.push(classTemperatures(data, state.season), transitionBlock(data, state.season));
     out.push(transectBlock(data, state.season));
-    out.push(el("p", { class: "quiet" }, "Landsat land surface at about 10:30 local time. Not air temperature."));
+    out.push(el("p", { class: "quiet" }, "Landsat land surface at about 10:30 local time. Not air temperature. " +
+      "Heat is measured in 100 m pixels, so it looks soft; the photo under it is sharper (Landsat 30 m then, Sentinel-2 10 m now)."));
     return out;
   },
 };
