@@ -101,13 +101,7 @@ const thenNow = {
       const layer = findLayer(data, { group: "change" });
       return { left: layer };
     }
-    if (view === "indices") {
-      const name = state.index || "ndvi";
-      const then = findLayer(data, { group: "index", index: name, epoch: "before" });
-      const now = findLayer(data, { group: "index", index: name, epoch: "after" });
-      return { left: then, right: now, swipe: { left: epochText(data, "before"), right: epochText(data, "after") },
-               lines: shorelineLines(data) };
-    }
+    if (view === "indices") return indexScene(app, { lines: shorelineLines(data) });
     if (view === "photo") {
       return { left: findLayer(data, { group: "true_colour", epoch: "before" }),
                right: findLayer(data, { group: "true_colour", epoch: "after" }),
@@ -320,6 +314,7 @@ const heat = {
     const photoNow = findLayer(data, { id: "true_colour_now" }) || findLayer(data, { group: "true_colour", epoch: "after" });
     const seeThrough = { leftBase: photoThen, rightBase: photoNow, alpha: HEAT_ALPHA };
     if (group === "priority") return { left: findLayer(data, { group: "priority" }), markers, leftBase: photoNow, alpha: HEAT_ALPHA };
+    if (group === "index") return indexScene(app, { markers, ...seeThrough, alpha: INDEX_ALPHA });
     return { left: pick("before"), right: pick("after"), swipe: { left: "then", right: "now" }, markers, ...seeThrough };
   },
   side(app) {
@@ -329,10 +324,15 @@ const heat = {
       choice([["aug_oct", "August–October"], ["december", "December"]], state.season,
              v => { state.season = v; redraw(); }),
       choice([["heat", "Surface °C"], ["relative_heat", "Above open water"],
-              ...(findLayer(data, { group: "priority" }) ? [["priority", "Where to look first"]] : [])], state.measure,
-             v => { state.measure = v; redraw(); }),
-      legend(state.measure === "priority" ? findLayer(data, { group: "priority" })
-             : findLayer(data, { group: state.measure, season: state.season, epoch: "after" }))];
+              ...(findLayer(data, { group: "priority" }) ? [["priority", "Where to look first"]] : []),
+              ...(findLayer(data, { group: "index" }) ? [["index", "Indices"]] : [])], state.measure,
+             v => { state.measure = v; redraw(); })];
+    if (state.measure === "index") {
+      out.push(...indexBlock(app), heatIndexBlock(data));
+      return out;
+    }
+    out.push(legend(state.measure === "priority" ? findLayer(data, { group: "priority" })
+             : findLayer(data, { group: state.measure, season: state.season, epoch: "after" })));
     if (state.measure === "priority") {
       out.push(el("p", { class: "quiet" }, "Reclaimed land only, Aug–Oct, recent years. Hottest third: look here first. Coolest third: a benchmark of what reclaimed land can be. One indicator, surface heat; not a score and not a plan."));
     }
@@ -349,12 +349,12 @@ const heat = {
 function heatIndexBlock(data) {
   const table = findLayer(data, { group: "priority" })?.index_by_third;
   if (!table || !Object.keys(table).length) return null;
-  const words = { ndvi: "plants", ndwi: "water", mndwi: "water", ndbi: "built-up / bare", vari: "plants (visible)" };
+  const words = INDEX_WORDS;
   return el("div", {}, el("h3", {}, "Hottest vs coolest reclaimed land, indices"),
     rows([["", "hottest → coolest third"],
           ...Object.entries(table).map(([name, v]) => [`${name.toUpperCase()} (${words[name]})`,
             `${show(v.hottest, "", 2)} → ${show(v.coolest, "", 2)}`])]),
-    el("p", { class: "quiet" }, "Medians, recent Landsat period, Aug–Oct. How to read: higher NDVI = more plants; higher NDBI = more roofs and dry fill; lower MNDWI or NDWI = a drier surface. Small differences mean the index does not explain the heat gap. Maps: Then and now › Indices."));
+    el("p", { class: "quiet" }, "Medians, recent Landsat period, Aug–Oct. How to read: higher NDVI = more plants; higher NDBI = more roofs and dry fill; lower MNDWI or NDWI = a drier surface. Small differences mean the index does not explain the heat gap."));
 }
 
 // The team's own ground stops, beside the satellite surface at the same place.
@@ -437,6 +437,14 @@ const whatIf = {
       ["Over all reclaimed land", result.count && result.reclaimedMean !== null ? signed(result.reclaimedMean, "°C", 2) : "—"],
       ["Typical model error", `± ${show(data.whatif.rmse_k ?? data.whatif.model.cv_rmse_k, "°C")} per pixel`],
     ]));
+    if (data.pixels?.index) {
+      const reclaimed = data.pixels.reclaimed;
+      const where = result.count ? i => paint.painted[i] === 1 : i => !reclaimed || reclaimed[i] === 1;
+      out.push(el("h3", {}, result.count ? "The painted area today, indices" : "Reclaimed land today, indices"),
+        rows(["ndvi", "ndbi", "mndwi", "vari"].map(n => [`${INDEX_INFO[n][0]} (${INDEX_WORDS[n]})`,
+          show(indexMedian(data, n, where), "", 2)])),
+        el("p", { class: "quiet" }, "Medians, Landsat 2022–2026, Aug–Oct. Low NDVI and VARI: few plants now, so painting vegetation is a real change. Maps: Heat › Indices."));
+    }
     out.push(el("p", { class: "choice" }, el("button", { type: "button", onclick: () => { paint.clear(); app.render(); } },
                                            "Clear painting")));
     const m = data.whatif.model || {};
@@ -579,9 +587,11 @@ const drop = {
                         : `Run ${f.run_id || "not recorded"}, ${day}. No release was detected.`);
     // Say what this page is for, before any numbers.
     out.push(el("p", { class: "purpose" }, dropped
-      ? "Our CanSat's fall from the tower: how high it was released, how fast it came down, what its sensors read on the way, and the photos it took. Drag along the chart to replay it. " +
+      ? "Our CanSat's fall from the tower: how high it was released, how fast it came down, what its sensors read on the way" +
+        ((app.data.images || []).length ? ", and the photos it took" : "") + ". Drag along the chart to replay it. " +
         "It has no GPS, so where it landed is estimated from the wind model (rings), not measured."
-      : "This page will replay our CanSat's drop from the tower: release height, descent speed, sensor readings and photos. " +
+      : "This page will replay our CanSat's drop from the tower: release height, descent speed and sensor readings, plus photos if the camera takes any. " +
+        "Everything here works from temperature, humidity and pressure alone; the maps come from satellites. " +
         "The CanSat has no GPS, so where it lands is estimated from the wind model, not measured. " +
         `There is no drop yet, so it shows the ground test of ${day || "an earlier day"} to prove the pipeline works, and the rings show where the can may land.`));
     const later = [];   // charts drawn once the column has its size
@@ -823,6 +833,8 @@ function showPhoto(figure, images, when, root) {
 
 // ------------------------------------------------------------- spectral indices (Then and now)
 
+const INDEX_WORDS = { ndvi: "plants", ndwi: "water", mndwi: "water", ndbi: "built-up / bare", vari: "plants (visible)" };
+
 const INDEX_INFO = {
   ndvi: ["NDVI", "(NIR − red) / (NIR + red)", "Vegetation presence. High (green) = plants; near 0 = bare ground or roofs; below 0 = water."],
   ndwi: ["NDWI", "(green − NIR) / (green + NIR)", "Water identification. Above 0 (blue) is usually open water."],
@@ -830,6 +842,29 @@ const INDEX_INFO = {
   ndbi: ["NDBI", "(SWIR1 − NIR) / (SWIR1 + NIR)", "Built-up indicator. Higher for roofs, roads and dry bare ground; bright sand also scores high. Left blank over water, where it has no meaning."],
   vari: ["VARI", "(green − red) / (green + red − blue)", "Vegetation from visible colours only (no infrared). Noisy over water and shadow, where it is left blank."],
 };
+
+// Index maps are drawn mostly solid on the photo, so the streets still show through a little.
+const INDEX_ALPHA = 0.85;
+
+// Then | now swipe of the chosen index (shared by Then and now, and Heat).
+function indexScene(app, extra = {}) {
+  const { data, state } = app;
+  const name = state.index || "ndvi";
+  return { left: findLayer(data, { group: "index", index: name, epoch: "before" }),
+           right: findLayer(data, { group: "index", index: name, epoch: "after" }),
+           swipe: { left: epochText(data, "before"), right: epochText(data, "after") }, ...extra };
+}
+
+// Median of one index (recent period) over the pixels where keep(i) is true.
+export function indexMedian(data, name, keep) {
+  const values = data.pixels?.index?.[`${name}_after`];
+  if (!values) return null;
+  const picked = [];
+  for (let i = 0; i < values.length; i++) if (keep(i) && values[i] !== NOT_MEASURED) picked.push(values[i] / 1000);
+  if (!picked.length) return null;
+  picked.sort((a, b) => a - b);
+  return picked[Math.floor(picked.length / 2)];
+}
 
 function indexBlock(app) {
   const { data, state } = app;
@@ -964,7 +999,7 @@ function crossCheckBlock(app, later) {
   const focus = app.state.dropView || "land";
   const year = dropYear(app), latest = data.pixels.years[data.pixels.years.length - 1];
   const out = [el("h3", {}, `${year} against drop day`),
-    choice([["land", "Land cover"], ["heat", "Heat"], ["humidity", "Humidity"], ["indices", "Indices"], ["photo", "Photo"]], focus,
+    choice([["land", "Land cover"], ["heat", "Heat"], ["humidity", "Humidity"], ["indices", "Indices"], ["photo", "Satellite photo"]], focus,
            value => { app.state.dropView = value; app.render(); })];
   const cansat = key => (p?.quantities || []).find(q => q.key === key)?.cansat ?? null;
   const power = (y, key) => (p?.by_year || []).find(r => r.year === y)?.[key] ?? null;

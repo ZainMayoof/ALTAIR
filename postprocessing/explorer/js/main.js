@@ -146,6 +146,8 @@ async function start() {
   if (["classes", "photo", "change", "indices"].includes(view)) app.state.view = view;
   const index = new URLSearchParams(location.search).get("index");
   if (index) app.state.index = index;
+  const measure = new URLSearchParams(location.search).get("measure");
+  if (["heat", "relative_heat", "priority", "index"].includes(measure)) app.state.measure = measure;
   const year = Number(new URLSearchParams(location.search).get("year"));
   // Open on the "then" period so the swipe between then and now is the first thing seen.
   const then = data.grid.epochs && data.grid.epochs.before;
