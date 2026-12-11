@@ -829,7 +829,6 @@ function showPhoto(figure, images, when, root) {
 
 // ------------------------------------------------------------- spectral indices (Then and now)
 
-const INDEX_WORDS = { ndvi: "plants", ndwi: "water", mndwi: "water", ndbi: "built-up / bare", vari: "plants (visible)" };
 
 const INDEX_INFO = {
   ndvi: ["NDVI", "(NIR − red) / (NIR + red)", "Vegetation"],
