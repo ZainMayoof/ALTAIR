@@ -237,9 +237,18 @@ def landing_weights(config, run_id, grid, tower_xy):
         height = heights[-1]
         which = f"a {height:.0f} m release (highest modelled; no measured height)"
     chosen = points[points["height_m"] == height]
+    east, north = chosen["east_m"].to_numpy(), chosen["north_m"].to_numpy()
+    # The side of the tower it leaves from is unknown: repeat every landing from points
+    # spread evenly round a circle of tower.release_offset_m.
+    offset = (config.get("tower") or {}).get("release_offset_m")
+    if offset:
+        angles = np.radians(np.arange(0, 360, 45))
+        east = (east[:, None] + offset * np.cos(angles)[None, :]).ravel()
+        north = (north[:, None] + offset * np.sin(angles)[None, :]).ravel()
+        which += f", released from any side within {offset:.0f} m of the tower centre"
     left, bottom, right, top = grid.bounds
-    columns = np.floor((tower_xy[0] + chosen["east_m"].to_numpy() - left) / grid.resolution).astype(int)
-    rows = np.floor((top - (tower_xy[1] + chosen["north_m"].to_numpy())) / grid.resolution).astype(int)
+    columns = np.floor((tower_xy[0] + east - left) / grid.resolution).astype(int)
+    rows = np.floor((top - (tower_xy[1] + north)) / grid.resolution).astype(int)
     inside = (columns >= 0) & (columns < grid.width) & (rows >= 0) & (rows < grid.height)
     weights = np.zeros((grid.height, grid.width))
     np.add.at(weights, (rows[inside], columns[inside]), 1.0)

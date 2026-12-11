@@ -12,7 +12,7 @@ SATELLITE_STAGES = ["satellite", "classify", "change", "index-check", "coast-che
                     "thermal", "projection", "control-scan"]
 FINISH_STAGES = ["scorecard", "export", "all"]
 TOOLS = ["record", "label", "gcp", "lens", "blur-threshold", "settle-test", "explore", "add-run",
-         "readiness", "pack"]
+         "readiness", "pack", "site-elevation"]
 
 
 def parser():
@@ -113,6 +113,9 @@ def run_tool(args, config, p):
     elif args.stage == "pack":
         from .pack import pack
         print(f"wrote {pack(config)}\ncopy it to a USB stick; START_HERE.txt inside says how to open it offline")
+    elif args.stage == "site-elevation":
+        from .site_elevation import run_site_elevation
+        run_site_elevation(config)
     elif args.stage == "settle-test":
         if not args.run:
             p.error("'settle-test' needs --run")

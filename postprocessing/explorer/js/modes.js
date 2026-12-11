@@ -520,7 +520,8 @@ const drop = {
     const markers = [];
     const tower = data.grid.tower;
     if (tower && tower.lat != null && tower.lon != null) {
-      markers.push({ ...tower, label: data.grid.tower_confirmed ? "tower" : "tower (position not confirmed)" });
+      markers.push({ ...tower, label: !data.grid.tower_confirmed ? "tower (position not confirmed)"
+        : tower.release_offset_m ? `tower (release side unknown, ±${tower.release_offset_m} m)` : "tower" });
     }
     const fix = lastFix(data.tables.telemetry);
     if (fix) markers.push({ ...fix, label: "last GPS fix" });
@@ -581,7 +582,8 @@ const drop = {
     if (landing.zones.length) {
       out.push(el("p", { class: "quiet" },
         `Rings: where 90% of modelled landings fall for a ${landing.heights.join(", ")} m release ` +
-        `(December wind, ${landing.spots} model runs). Where it may land, not where it landed.`));
+        `(December wind, ${landing.spots} model runs${data.grid.tower?.release_offset_m ? `, released from any side within ${data.grid.tower.release_offset_m} m of the tower centre` : ""}). ` +
+        `Where it may land, not where it landed: the CanSat has no GPS.`));
     }
     out.push(groundBlock(data), referenceBlock(data), profileBlock(data), linkBlock(data));
     // The chart needs its final size, so draw it after the column is on screen.
@@ -615,6 +617,9 @@ function landingZones(data) {
     let see = 0, snn = 0, sen = 0;
     for (const r of here) { const e = r.east_m - me, q = r.north_m - mn; see += e * e; snn += q * q; sen += e * q; }
     see /= n; snn /= n; sen /= n;
+    // Unknown release side: a start anywhere on a circle of this radius adds r²/2 to each axis.
+    const offset = tower.release_offset_m || 0;
+    see += offset * offset / 2; snn += offset * offset / 2;
     const mid = (see + snn) / 2, gap = Math.sqrt(((see - snn) / 2) ** 2 + sen ** 2);
     const major = Math.sqrt(mid + gap) * scale, minor = Math.sqrt(Math.max(mid - gap, 0)) * scale;
     const angle = 0.5 * Math.atan2(2 * sen, see - snn);

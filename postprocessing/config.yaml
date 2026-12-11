@@ -159,8 +159,17 @@ analysis:
     transect_spacing_m: 50
     transect_max_m: 3000
 crs: EPSG:32639               # UTM 39N
-release_height_m: null        # unknown
-tower: {lat: 26.24717, lon: 50.58178, height_m: 201}  # Four Seasons Bahrain Bay; lat/lon is the AOI centre, confirm on site
+release_height_m: null        # Released from the 50th floor (the Sky Bridge between the two towers;
+                              # team, 11 Dec 2026). Its height above ground is not published: the
+                              # building is 201 m to the top (SOM), so the floor is below that. Fill in
+                              # only with a measured value (tape, laser or the hotel's drawings);
+                              # on the day the pressure sensor measures it anyway.
+# Four Seasons Bahrain Bay: the team confirmed the drop is from this hotel (11 Dec 2026).
+# lat/lon from latlong.net ("Four Seasons Hotel Manama"), 12 m from the old AOI-centre value.
+# Which side of the tower the CanSat leaves from is not known: release_offset_m is how far
+# from the centre any side can be, estimated on the Sentinel-2 10 m photo (tower and its
+# shadow span about 80 m). The landing model spreads the release over a circle this size.
+tower: {lat: 26.247198, lon: 50.581902, height_m: 201, release_offset_m: 40}
 camera:
   hfov_deg: null              # measure; do not assume silently
   pointing: down              # down | side
@@ -244,7 +253,8 @@ requirements:
   satellite_datasets: 2
 
 environment:
-  site_elevation_m: null      # needed to compare NASA POWER surface pressure
+  site_elevation_m: 3.0       # Copernicus 30 m model, median of land near the tower (middle half 1.8-4.8 m);
+                              # python -m altair_post site-elevation, outputs/tables/satellite/site_elevation.json
   rain_days: 30
   # Ground readings of temperature (BMP180, field 1) and humidity (DHT11, field 12) only.
   # Pressure keeps flight.landed_settle_s (3 s) and flight.ground_window_s: unchanged.
@@ -406,6 +416,12 @@ thermal:                      # satellite surface temperature (Landsat only). No
     aug_oct: [25, 55]
     december: [10, 35]
 
+site_elevation:               # python -m altair_post site-elevation (Copernicus 30 m model)
+  radius_m: 300               # land pixels this close to the tower
+  min_m: 0.5                  # at or below: sea
+  max_m: 20                   # at or above: a building, not the ground
+  min_pixels: 10
+
 drop_history:                 # The drop page: drop-day air and the drop site against history
   months: [12]                # past months of NASA POWER to compare with (the drop is in December)
   window_h: 1                 # past hours within this many hours of the drop's local hour
@@ -420,9 +436,9 @@ thermal_link:                 # CanSat drop beside satellite surface temperature
   seasons:                    # thermal-stage maps used, after epoch only (present-day conditions)
     aug_oct: thermal_aug_oct_after.npz
     december: thermal_december_after.npz
-  # tower.lat/lon in this file is the study-area centre, not a surveyed position (see its
-  # comment). It is used as the drop position only once someone confirms it on site.
-  tower_confirmed: false
+  # The drop is confirmed to be from the Four Seasons tower (see tower: above). The CanSat
+  # has no GPS, so the tower is the drop position, uncertain by tower.release_offset_m.
+  tower_confirmed: true
   point_radius_m: 100         # a point takes the median LST within this radius: about one
                               # Landsat 8/9 thermal pixel (100 m), so one value is not a lucky pixel
   native_thermal_m: 100       # Landsat 8/9 TIRS pixel; Landsat 7 ETM+ 60 m, Landsat 5 TM 120 m.
