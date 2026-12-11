@@ -349,12 +349,10 @@ const heat = {
 function heatIndexBlock(data) {
   const table = findLayer(data, { group: "priority" })?.index_by_third;
   if (!table || !Object.keys(table).length) return null;
-  const words = INDEX_WORDS;
-  return el("div", {}, el("h3", {}, "Hottest vs coolest reclaimed land, indices"),
+  return el("div", {}, el("h3", {}, "Indices, hottest vs coolest reclaimed land"),
     rows([["", "hottest → coolest third"],
-          ...Object.entries(table).map(([name, v]) => [`${name.toUpperCase()} (${words[name]})`,
-            `${show(v.hottest, "", 2)} → ${show(v.coolest, "", 2)}`])]),
-    el("p", { class: "quiet" }, "Medians, recent Landsat period, Aug–Oct. How to read: higher NDVI = more plants; higher NDBI = more roofs and dry fill; lower MNDWI or NDWI = a drier surface. Small differences mean the index does not explain the heat gap."));
+          ...Object.entries(table).map(([name, v]) => [name.toUpperCase(),
+            `${show(v.hottest, "", 2)} → ${show(v.coolest, "", 2)}`])]),);
 }
 
 // The team's own ground stops, beside the satellite surface at the same place.
@@ -440,10 +438,9 @@ const whatIf = {
     if (data.pixels?.index) {
       const reclaimed = data.pixels.reclaimed;
       const where = result.count ? i => paint.painted[i] === 1 : i => !reclaimed || reclaimed[i] === 1;
-      out.push(el("h3", {}, result.count ? "The painted area today, indices" : "Reclaimed land today, indices"),
-        rows(["ndvi", "ndbi", "mndwi", "vari"].map(n => [`${INDEX_INFO[n][0]} (${INDEX_WORDS[n]})`,
-          show(indexMedian(data, n, where), "", 2)])),
-        el("p", { class: "quiet" }, "Medians, Landsat 2022–2026, Aug–Oct. Low NDVI and VARI: few plants now, so painting vegetation is a real change. Maps: Heat › Indices."));
+      out.push(el("h3", {}, result.count ? "Indices, painted area today" : "Indices, reclaimed land today"),
+        rows(["ndvi", "ndwi", "mndwi", "ndbi", "vari"].map(n => [INDEX_INFO[n][0],
+          show(indexMedian(data, n, where), "", 2)])));
     }
     out.push(el("p", { class: "choice" }, el("button", { type: "button", onclick: () => { paint.clear(); app.render(); } },
                                            "Clear painting")));
@@ -591,7 +588,6 @@ const drop = {
         ((app.data.images || []).length ? ", and the photos it took" : "") + ". Drag along the chart to replay it. " +
         "It has no GPS, so where it landed is estimated from the wind model (rings), not measured."
       : "This page will replay our CanSat's drop from the tower: release height, descent speed and sensor readings, plus photos if the camera takes any. " +
-        "Everything here works from temperature, humidity and pressure alone; the maps come from satellites. " +
         "The CanSat has no GPS, so where it lands is estimated from the wind model, not measured. " +
         `There is no drop yet, so it shows the ground test of ${day || "an earlier day"} to prove the pipeline works, and the rings show where the can may land.`));
     const later = [];   // charts drawn once the column has its size
@@ -836,11 +832,11 @@ function showPhoto(figure, images, when, root) {
 const INDEX_WORDS = { ndvi: "plants", ndwi: "water", mndwi: "water", ndbi: "built-up / bare", vari: "plants (visible)" };
 
 const INDEX_INFO = {
-  ndvi: ["NDVI", "(NIR − red) / (NIR + red)", "Vegetation presence. High (green) = plants; near 0 = bare ground or roofs; below 0 = water."],
-  ndwi: ["NDWI", "(green − NIR) / (green + NIR)", "Water identification. Above 0 (blue) is usually open water."],
-  mndwi: ["MNDWI", "(green − SWIR1) / (green + SWIR1)", "Water, and water-to-land change. Uses short-wave infrared, so it separates water from wet sand and roofs better than NDWI. This is the index our classification uses."],
-  ndbi: ["NDBI", "(SWIR1 − NIR) / (SWIR1 + NIR)", "Built-up indicator. Higher for roofs, roads and dry bare ground; bright sand also scores high. Left blank over water, where it has no meaning."],
-  vari: ["VARI", "(green − red) / (green + red − blue)", "Vegetation from visible colours only (no infrared). Noisy over water and shadow, where it is left blank."],
+  ndvi: ["NDVI", "(NIR − red) / (NIR + red)", "Vegetation"],
+  ndwi: ["NDWI", "(green − NIR) / (green + NIR)", "Water"],
+  mndwi: ["MNDWI", "(green − SWIR) / (green + SWIR)", "Water-to-land change"],
+  ndbi: ["NDBI", "(SWIR − NIR) / (SWIR + NIR)", "Built-up (blank over water)"],
+  vari: ["VARI", "(green − red) / (green + red − blue)", "Vegetation, visible bands"],
 };
 
 // Index maps are drawn mostly solid on the photo, so the streets still show through a little.
@@ -874,17 +870,13 @@ function indexBlock(app) {
   const then = findLayer(data, { group: "index", index: name, epoch: "before" });
   const now = findLayer(data, { group: "index", index: name, epoch: "after" });
   const out = [choice(available.map(k => [k, INDEX_INFO[k][0]]), name, k => { state.index = k; app.render(); }),
-    el("p", {}, el("b", {}, `${label} = ${formula}`)),
-    el("p", { class: "quiet" }, meaning),
+    el("p", {}, el("b", {}, meaning), el("br"), el("span", { class: "quiet" }, `${label} = ${formula}`)),
     legend(now || then)];
   const classes = ["water", "built-up", "bare/reclaimed", "vegetation"];
   const value = (layer, c) => layer?.median_by_class?.[c];
-  out.push(el("h3", {}, `Median ${label} by land cover`),
+  out.push(el("h3", {}, `${label} by land cover`),
     rows([["", `${epochText(data, "before")} → ${epochText(data, "after")}`],
           ...classes.map(c => [c, `${show(value(then, c), "", 2)} → ${show(value(now, c), "", 2)}`])]));
-  out.push(el("p", { class: "quiet" },
-    "Landsat median of each period's Aug–Oct scenes, 30 m. SWIR = short-wave infrared (sensitive to soil and leaf water). " +
-    "Indices are shown for the two periods; the year ruler does not change them."));
   return out;
 }
 
@@ -1042,12 +1034,9 @@ function crossCheckBlock(app, later) {
       return total ? sum / total : null;
     };
     out.push(choice(available.map(k => [k, INDEX_INFO[k][0]]), name, k => { app.state.index = k; app.render(); }),
-      el("p", {}, el("b", {}, `${INDEX_INFO[name][0]} = ${INDEX_INFO[name][1]}`)),
-      el("p", { class: "quiet" }, INDEX_INFO[name][2]),
+      el("p", {}, el("b", {}, INDEX_INFO[name][2]), el("br"), el("span", { class: "quiet" }, `${INDEX_INFO[name][0]} = ${INDEX_INFO[name][1]}`)),
       legend(findLayer(data, { group: "index", index: name, epoch: "after" })),
-      rows([[`Landing area, ${epochText(data, "before")} → ${epochText(data, "after")}`, `${show(mean("before"), "", 2)} → ${show(mean("after"), "", 2)}`,
-             "weighted by how likely the CanSat lands in each pixel"]]),
-      el("p", { class: "quiet" }, "Indices come from the Landsat median of each period, so the map shows the two periods whatever the ruler says."));
+      rows([["Landing area", `${show(mean("before"), "", 2)} → ${show(mean("after"), "", 2)}`]]));
   } else if (focus === "humidity") {
     out.push(rows([
       [`December humidity, ${year}`, power(year, "rh_pct") == null ? noPower(year) : show(power(year, "rh_pct"), "%")],
