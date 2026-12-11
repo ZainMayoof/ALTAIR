@@ -386,8 +386,11 @@ const whatIf = {
   scene(app) {
     const { data } = app;
     const base = findLayer(data, { group: "heat", season: "aug_oct", epoch: "after" });
-    if (data.whatif.status !== "ok") return { left: base };
-    return { left: base, overlay: app.paint.canvas(), paint: true };
+    // Same as Heat: the 100 m heat see-through on today's 10 m Sentinel-2 photo.
+    const photo = findLayer(data, { id: "true_colour_now" }) || findLayer(data, { group: "true_colour", epoch: "after" });
+    const under = { leftBase: photo, alpha: HEAT_ALPHA };
+    if (data.whatif.status !== "ok") return { left: base, ...under };
+    return { left: base, overlay: app.paint.canvas(), paint: true, ...under };
   },
   side(app) {
     const { data } = app;
