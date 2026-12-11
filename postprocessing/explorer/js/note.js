@@ -75,13 +75,11 @@ function pair({ then, now }) {
   return `${then.toFixed(1)} → ${now.toFixed(1)} °C`;
 }
 
-// "NDVI 0.04→0.09 · MNDWI −0.12→−0.19": spectral indices then → now (Landsat periods).
-function indexLine(indices, names) {
+// "NDVI 0.09 · MNDWI −0.19": spectral indices now (recent Landsat period); blank ones left out.
+function indexLine(indices) {
   if (!indices) return "";
-  const v = x => x === null ? "–" : x.toFixed(2);
-  const parts = names.filter(n => indices[n] && (indices[n].then !== null || indices[n].now !== null))
-    .map(n => `${n.toUpperCase()} ${v(indices[n].then)}→${v(indices[n].now)}`);
-  return parts.join(" · ");
+  return Object.entries(indices).filter(([, v]) => v.now !== null)
+    .map(([n, v]) => `${n.toUpperCase()} ${v.now.toFixed(2)}`).join(" · ");
 }
 
 // Width of a line of note text, so the note can choose where it fits.
@@ -117,11 +115,10 @@ export class PixelNote {
     const lines = [
       [CLASS_NAMES[story.now] || "not observed", "note-title"],
       [story.sentence, "note-line"],
-      [story.change && !story.sentence.includes("until") ? story.change : "", "note-line"],
-      [`Aug–Oct surface ${pair(story.summer)}`, "note-line"],
-      [`December surface ${pair(story.winter)}`, "note-line"],
-      [indexLine(story.indices, ["ndvi", "ndwi", "mndwi"]), "note-line"],
-      [indexLine(story.indices, ["ndbi", "vari"]), "note-line"],
+      [story.change && !/until|throughout/.test(story.sentence) ? story.change : "", "note-line"],
+      [`Aug–Oct ${pair(story.summer)}`, "note-line"],
+      [`Dec ${pair(story.winter)}`, "note-line"],
+      [indexLine(story.indices), "note-line"],
     ].filter(([text]) => text);
     const place = this.placeText(p, lines);
     svg.append(element("circle", { cx: p.x, cy: p.y, r: 4, class: "note-dot" }));
