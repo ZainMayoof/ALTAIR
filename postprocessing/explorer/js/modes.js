@@ -3,7 +3,7 @@
 //   side(app)   -> the plain text in the side column (built with el())
 // One fact lives in one mode only, so nothing is repeated between modes.
 
-import { lineChart, shareChart } from "./chart.js";
+import { lineChart, rangeStrip, shareChart, yearColumns } from "./chart.js";
 import { CLASS_COLOURS } from "./note.js";
 
 // ------------------------------------------------------------- small helpers
@@ -510,10 +510,13 @@ const drop = {
   id: "drop", title: "The drop", key: "4",
   scene(app) {
     const { data } = app;
-    const base = findLayer(data, { group: "true_colour", epoch: "after" }) ||
+    const base = findLayer(data, { id: "true_colour_now" }) || findLayer(data, { group: "true_colour", epoch: "after" }) ||
                  findLayer(data, { group: "classes", year: latestClassYear(data) });
     const lines = (data.footprints?.features || []).filter(f => f.geometry?.type === "Polygon")
       .map(f => ({ points: f.geometry.coordinates[0], colour: "accent", width: 1.5 }));
+    // The area whose land-cover history is shown in the panel.
+    const site = data.dropHistory?.ground?.site;
+    if (site && site.radius_m) lines.push({ points: circle(site.lat, site.lon, site.radius_m), colour: "#0072b2", width: 1.5, dash: [5, 4] });
     const markers = [];
     const tower = data.grid.tower;
     if (tower && tower.lat != null && tower.lon != null) {
@@ -528,8 +531,8 @@ const drop = {
     const points = [...zones.flatMap(z => z.ring), ...markers.map(m => [m.lon, m.lat])];
     if (points.length) {
       const lons = points.map(p => p[0]), lats = points.map(p => p[1]);
-      const padLon = Math.max(Math.max(...lons) - Math.min(...lons), 0.004) * 0.6;
-      const padLat = Math.max(Math.max(...lats) - Math.min(...lats), 0.004) * 0.6;
+      const padLon = Math.max(Math.max(...lons) - Math.min(...lons), 0.01) * 0.6;
+      const padLat = Math.max(Math.max(...lats) - Math.min(...lats), 0.01) * 0.6;
       focus = [Math.min(...lons) - padLon, Math.min(...lats) - padLat,
                Math.max(...lons) + padLon, Math.max(...lats) + padLat];
     }
@@ -548,9 +551,13 @@ const drop = {
                         : `Run ${f.run_id || "not recorded"}, ${day}. No release was detected.`);
     // Say what this page is for, before any numbers.
     out.push(el("p", { class: "purpose" }, dropped
-      ? "Our CanSat's fall from the tower: how high it was released, how fast it came down, what its sensors read on the way, and the photos it took. Drag along the chart to replay it."
+      ? "Our CanSat's fall from the tower: how high it was released, how fast it came down, what its sensors read on the way, and the photos it took. Drag along the chart to replay it. " +
+        "It has no GPS, so where it landed is estimated from the wind model (rings), not measured."
       : "This page will replay our CanSat's drop from the tower: release height, descent speed, sensor readings and photos. " +
+        "The CanSat has no GPS, so where it lands is estimated from the wind model, not measured. " +
         `There is no drop yet, so it shows the ground test of ${day || "an earlier day"} to prove the pipeline works, and the rings show where the can may land.`));
+    const later = [];   // charts drawn once the column has its size
+    out.push(...descentNote(data));
     const telemetry = data.tables.telemetry || [];
     // SVG elements need the SVG namespace, so this one is not made with el().
     const chartBox = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -558,7 +565,7 @@ const drop = {
     chartBox.setAttribute("aria-label", "time series; drag to scrub");
     const readout = el("p", { class: "readout" }, "Drag along the chart.");
     const photo = el("figure", { class: "photo" });
-    out.push(chartBox, readout, photo);
+    out.push(chartBox, readout, photo, ...airBlock(data, later), ...groundHistoryBlock(data, later));
     if (dropped) {
       out.push(rows([
         ["Release height", withUncertainty(f.release_height_m, "m")],
@@ -578,7 +585,7 @@ const drop = {
     }
     out.push(groundBlock(data), referenceBlock(data), profileBlock(data), linkBlock(data));
     // The chart needs its final size, so draw it after the column is on screen.
-    requestAnimationFrame(() => drawDropChart(app, chartBox, readout, photo, telemetry, dropped));
+    requestAnimationFrame(() => { drawDropChart(app, chartBox, readout, photo, telemetry, dropped); later.forEach(draw => draw()); });
     return out;
   },
 };
@@ -736,7 +743,15 @@ function lastFix(telemetry) {
 }
 
 function drawDropChart(app, svg, readout, photo, telemetry, dropped) {
-  const series = telemetry.map(r => ({ t: r.t_rel_s, value: dropped ? r.height_m : r.temp_c, row: r }));
+  let rowsShown = telemetry;
+  const fl = app.data.flight || {}, margin = app.data.dropHistory?.plot_margin_s;
+  if (dropped && fl.release_utc && fl.landing_utc && margin != null) {
+    // Only the fall (with a margin), so the descent is not a sliver of a long run.
+    const t0 = (Date.parse(fl.release_utc) - Date.parse(fl.start_utc)) / 1000 - margin;
+    const t1 = (Date.parse(fl.landing_utc) - Date.parse(fl.start_utc)) / 1000 + margin;
+    rowsShown = telemetry.filter(r => r.t_rel_s >= t0 && r.t_rel_s <= t1);
+  }
+  const series = rowsShown.map(r => ({ t: r.t_rel_s, value: dropped ? r.height_m : r.temp_c, row: r }));
   const label = dropped ? "Height above landing point, m" : "Air in the can (BMP180), °C";
   const f = app.data.flight || {};
   const start = Date.parse(f.start_utc);
@@ -744,7 +759,17 @@ function drawDropChart(app, svg, readout, photo, telemetry, dropped) {
   if (dropped && f.release_utc) marks.push({ t: (Date.parse(f.release_utc) - start) / 1000, label: "release" });
   if (dropped && f.landing_utc) marks.push({ t: (Date.parse(f.landing_utc) - start) / 1000, label: "landed" });
   const images = app.data.images || [];
-  lineChart(svg, { series, label, marks, onScrub: t => {
+  // Design descent speeds drawn as dashed falls from the release point.
+  const guides = [];
+  const releaseT = dropped && f.release_utc ? (Date.parse(f.release_utc) - start) / 1000 : null;
+  const releaseH = f.release_height_m?.value;
+  if (releaseT !== null && releaseH != null) {
+    const speeds = new Set();
+    for (const ref of app.data.dropHistory?.descent_references || []) { speeds.add(ref.low); speeds.add(ref.high); }
+    [...speeds].sort((a, b) => b - a).forEach(speed =>
+      guides.push({ t: releaseT, value: releaseH, speed, label: `${show(speed, "", speed % 1 ? 1 : 0)} m/s` }));
+  }
+  lineChart(svg, { series, label, marks, guides, onScrub: t => {
     const near = series.reduce((best, p) => Math.abs(p.t - t) < Math.abs(best.t - t) ? p : best, series[0]);
     const r = near.row;
     readout.textContent = `${Math.round(near.t)} s   ${show(r.height_m, "m")}   ${show(r.temp_c, "°C")} air in can   ${show(r.pressure_hpa, "hPa")}`;
@@ -761,6 +786,109 @@ function showPhoto(figure, images, when, root) {
   if (Math.abs(Date.parse(best.time_utc) - when) > 2000) return;
   figure.append(el("img", { src: root + (best.thumb || best.file), alt: "drop photo" }),
                 el("figcaption", {}, `${show(best.height_m, "m")} above ground`));
+}
+
+// ------------------------------------------------------------- the drop against history
+
+function circle(lat, lon, radius) {
+  const perDegree = 111320, cosLat = Math.cos(lat * Math.PI / 180);
+  const ring = [];
+  for (let k = 0; k <= 48; k++) {
+    const a = 2 * Math.PI * k / 48;
+    ring.push([lon + radius * Math.cos(a) / (perDegree * cosLat), lat + radius * Math.sin(a) / perDegree]);
+  }
+  return ring;
+}
+
+function svgBox(className, label) {
+  const box = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  box.setAttribute("class", className);
+  box.setAttribute("aria-label", label);
+  return box;
+}
+
+// Measured descent rate against the design speeds (all shown: the documents disagree).
+function descentNote(data) {
+  const f = data.flight || {};
+  const refs = data.dropHistory?.descent_references || [];
+  if (f.flight_detected !== true) return [];
+  const rate = f.descent_rate_ms?.value;
+  const text = rate == null ? `not measured${f.descent_rate_ms?.reason ? ": " + f.descent_rate_ms.reason : ""}`
+                            : withUncertainty(f.descent_rate_ms, "m/s");
+  return [el("h3", {}, "The fall against the design"),
+    rows([["Measured descent rate", text],
+          ...refs.map(r => [r.label, r.low === r.high ? show(r.low, "m/s") : `${show(r.low, "", 2)} to ${show(r.high, "m/s", 2)}`,
+                            rate == null ? null : (rate >= r.low && rate <= r.high ? "inside" : "outside")])]),
+    el("p", { class: "quiet" }, "On the height chart, dashed lines fall from the release point at each design speed.")];
+}
+
+const AIR_WORDS = { temp_c: ["warmer", "cooler"], rh_pct: ["more humid", "drier"], pressure_hpa: ["higher", "lower"] };
+
+// Ground air on drop day inside the spread of the same hour in past Decembers (NASA POWER).
+function airBlock(data, later) {
+  const p = data.dropHistory?.past_decembers;
+  const head = el("h3", {}, "Drop-day air against past Decembers");
+  if (!p) return [head, el("p", { class: "quiet" }, "Not measured: no drop_history.json in this export.")];
+  if (p.status !== "ok") return [head, el("p", { class: "quiet" }, `Not measured: ${p.reason}.`)];
+  const years = p.years.length ? `${p.years[0]}–${p.years[p.years.length - 1]}` : "";
+  const out = [head, el("p", { class: "quiet" },
+    `Each bar: NASA POWER air at ${String(p.hour_local).padStart(2, "0")}:00 ± ${p.window_h} h local, December ${years}. ` +
+    `Grey 5–95% of hours, darker 25–75%, line the median.`)];
+  for (const q of p.quantities) {
+    const title = el("p", { class: "strip-title" }, el("b", {}, q.label), el("span", {}, q.cansat == null ? "CanSat: not measured" : `CanSat ${show(q.cansat, q.unit)}`));
+    out.push(title);
+    if (q.status !== "ok") {
+      out.push(el("p", { class: "quiet" }, `Past Decembers: not measured (${q.reason}).`));
+      continue;
+    }
+    const box = svgBox("strip", `${q.label} against past Decembers`);
+    out.push(box);
+    later.push(() => rangeStrip(box, q));
+    if (q.cansat != null && q.rank_pct != null) {
+      const [up, down] = AIR_WORDS[q.key] || ["higher", "lower"];
+      const share = q.rank_pct >= 50 ? Math.round(q.rank_pct) : Math.round(100 - q.rank_pct);
+      out.push(el("p", { class: "quiet" }, `${q.rank_pct >= 50 ? up : down} than ${share}% of ${q.n} past hours (median ${show(q.p50, q.unit)}).`));
+    }
+  }
+  out.push(el("p", { class: "strip-key" }, el("i", { style: "background:var(--gold);border:1px solid var(--ink)" }), "CanSat on the ground",
+    el("i", { style: "background:#fff;border:2px solid var(--blue)" }), "NASA POWER, drop day"));
+  const sources = [...new Set(p.quantities.map(q => q.cansat_source).filter(t => t && !t.startsWith("not measured")))];
+  out.push(el("p", { class: "quiet" }, `${sources.length ? `CanSat: ${sources.join("; ")}. ` : ""}${p.note}`));
+  return out;
+}
+
+// What the ground around the drop site was, year by year, from Landsat.
+function groundHistoryBlock(data, later) {
+  const g = data.dropHistory?.ground;
+  const head = el("h3", {}, "The ground under the drop, through the years");
+  if (!g) return [];
+  if (g.status !== "ok") return [head, el("p", { class: "quiet" }, `Not measured: ${g.reason}.`)];
+  const classes = [["water", 1], ["built_up", 2], ["bare_reclaimed", 3], ["vegetation", 4]]
+    .map(([key, code]) => ({ key, colour: CLASS_COLOURS[code], label: CLASS_KEYS[key] }));
+  const box = svgBox("years", "land cover around the drop site each year");
+  later.push(() => yearColumns(box, g.years, classes));
+  const first = g.years[0], last = g.years[g.years.length - 1];
+  const top = Object.entries(last.shares).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1])[0];
+  let story = `In ${last.year}: largest share ${CLASS_KEYS[top[0]]} (${Math.round(top[1] * 100)}%).`;
+  if (g.was_sea_first_year && g.first_mostly_land_year) story = `Sea in ${first.year}, mostly land from ${g.first_mostly_land_year}. ` + story;
+  else if (g.was_sea_first_year) story = `Sea in ${first.year}. ` + story;
+  const h = g.heat_c || {};
+  const pair = (a, b) => (a == null || b == null) ? "not measured" : `${show(a, "°C")} → ${show(b, "°C")}`;
+  const air = (data.dropHistory?.past_decembers?.quantities || []).find(q => q.key === "temp_c");
+  const epochs = data.grid.epochs || {}, dec = data.grid.december_epochs || {};
+  return [head,
+    el("p", { class: "quiet" }, `Area: ${g.area}${g.site.radius_m ? " (dashed blue circle on the map)" : " (the rings on the map)"}. ` +
+                                `Centred on the ${g.site.source}.`),
+    box,
+    el("ul", { class: "legend" }, classes.map(c => el("li", {}, el("span", { class: "swatch", style: `background:${c.colour}` }), c.label))),
+    el("p", {}, story),
+    rows([
+      [`Surface, Aug–Oct ${(epochs.before || []).join("–")} → ${(epochs.after || []).join("–")}`, pair(h.aug_oct_before, h.aug_oct_after)],
+      [`Surface, December ${(dec.before || []).join("–")} → ${(dec.after || []).join("–")}`, pair(h.december_before, h.december_after)],
+      ["CanSat air on the ground", air?.cansat == null ? "not measured" : show(air.cansat, "°C"),
+       "air inside the can, not the ground surface"],
+    ]),
+    el("p", { class: "quiet" }, `${g.note} The CanSat reads air, the satellite the ground surface: they are side by side, not a check of each other.`)];
 }
 
 function groundBlock(data) {

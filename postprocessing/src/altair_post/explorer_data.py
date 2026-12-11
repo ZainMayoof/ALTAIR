@@ -24,6 +24,7 @@ from PIL import Image
 from rasterio.warp import transform_bounds
 
 from .satellite.classify import BARE, BUILT, CLASSES, COLOURS, VEGETATION, WATER
+from .drop_history import write_drop_history
 from .satellite.grid import make_grid
 
 FOLDER = "explorer"
@@ -700,6 +701,7 @@ def write_explorer(out, config, inputs, run_id=None):
     write_pixels(out, maps, grid)
     write_whatif(out, config)
     write_findings(out, config, summary, run_id)
+    write_drop_history(out, config, run_id, maps, FOLDER)
     inputs += [p for p in [summary_path, *config["paths"]["maps"].glob("thermal_*.npz"),
                            config["paths"]["maps"] / "projection_yearly_classes.npz",
                            config["paths"]["maps"] / "twin_coast_whatif.npz"] if p.exists()]

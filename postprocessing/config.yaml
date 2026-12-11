@@ -406,6 +406,13 @@ thermal:                      # satellite surface temperature (Landsat only). No
     aug_oct: [25, 55]
     december: [10, 35]
 
+drop_history:                 # The drop page: drop-day air and the drop site against history
+  months: [12]                # past months of NASA POWER to compare with (the drop is in December)
+  window_h: 1                 # past hours within this many hours of the drop's local hour
+  min_hours: 30               # fewer past hours than this: not measured
+  min_readings: 5             # ground readings needed when no steady window was accepted
+  site_radius_m: 100          # land-cover history around the drop site (tower until confirmed)
+
 thermal_link:                 # CanSat drop beside satellite surface temperature (stage thermal-link)
   # Owned by thermal_link.py. Reads the maps written by the thermal stage; computes no new LST.
   # The CanSat measures AIR (BMP180 inside the can); Landsat measures the SURFACE. They are shown

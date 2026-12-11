@@ -108,6 +108,7 @@ JSON_KEYS.update({
     "explorer/pixels.json": ["years", "classes_u8", "lst_cK_i16", "transition_u8",
                              "reclaimed_u8"],
     "explorer/whatif.json": ["status", "model", "targets", "delta_cK_i16", "rmse_k", "caveats"],
+    "explorer/drop_history.json": ["past_decembers", "ground"],
 })
 # Tables copied unchanged from other stages: the explorer relies on these columns at least.
 EXPLORER_CSV_REQUIRED = {

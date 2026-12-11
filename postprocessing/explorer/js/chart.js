@@ -10,7 +10,7 @@ function element(name, attributes = {}, text) {
 }
 
 // series: [{t, value}], label: axis label with unit, marks: [{t, label}]
-export function lineChart(svg, { series, label, marks = [], onScrub }) {
+export function lineChart(svg, { series, label, marks = [], guides = [], onScrub }) {
   const width = svg.clientWidth || 300, height = svg.clientHeight || 160;
   const pad = { left: 40, right: 8, top: 24, bottom: 26 };
   svg.replaceChildren();
@@ -39,6 +39,17 @@ export function lineChart(svg, { series, label, marks = [], onScrub }) {
     const atTop = i % 2 === 0;
     svg.append(element("text", { x: x(m.t) + (atTop ? -3 : 3), y: atTop ? pad.top + 10 : height - pad.bottom - 4,
                                  "text-anchor": atTop ? "end" : "start", class: "chart-mark-label" }, m.label));
+  });
+  // Guides: straight falls from (t, value) at a given speed, e.g. design descent rates.
+  guides.forEach((g, i) => {
+    const tEnd = Math.min(t1, g.t + Math.max(g.value - low, 0) / g.speed);
+    svg.append(element("line", { x1: x(g.t), y1: y(g.value), x2: x(tEnd), y2: y(g.value - g.speed * (tEnd - g.t)),
+                                 class: `chart-guide ${g.kind || ""}` }));
+    // Labels at staggered heights along their lines so they do not overlap.
+    const drop = Math.max(g.value - low, 0) * Math.max(0.78 - 0.17 * i, 0.1);
+    const tLabel = g.t + drop / g.speed;
+    if (g.label && tLabel <= t1) svg.append(element("text", { x: x(tLabel) + 3, y: y(g.value - drop) + 3,
+                                              class: "chart-guide-label" }, g.label));
   });
   svg.append(element("polyline", { points: points.map(p => `${x(p.t)},${y(p.value)}`).join(" "),
                                    class: "chart-line" }));
@@ -115,4 +126,63 @@ export function shareChart(svg, { series, year, label }) {
   if (year >= y0 && year <= y1) {
     svg.append(element("line", { x1: x(year), x2: x(year), y1: pad.top - 4, y2: height - pad.bottom, class: "chart-cursor" }));
   }
+}
+
+// One quantity against past hours: grey band 5-95%, darker band 25-75%, a tick at the
+// median, a gold dot for the CanSat and an open dot for NASA POWER on drop day.
+// q: {p5, p25, p50, p75, p95, cansat, drop_day_power, unit}
+export function rangeStrip(svg, q) {
+  const width = svg.clientWidth || 300, height = svg.clientHeight || 46;
+  const pad = { left: 6, right: 6 };
+  svg.replaceChildren();
+  const values = [q.p5, q.p95, q.cansat, q.drop_day_power].filter(v => v !== null && v !== undefined);
+  let low = Math.min(...values), high = Math.max(...values);
+  const margin = (high - low) * 0.08 || 1;
+  low -= margin; high += margin;
+  const x = v => pad.left + (v - low) / (high - low) * (width - pad.left - pad.right);
+  const mid = 18;
+  svg.append(element("rect", { x: x(q.p5), y: mid - 6, width: Math.max(x(q.p95) - x(q.p5), 1), height: 12, class: "strip-wide" }));
+  svg.append(element("rect", { x: x(q.p25), y: mid - 6, width: Math.max(x(q.p75) - x(q.p25), 1), height: 12, class: "strip-core" }));
+  svg.append(element("line", { x1: x(q.p50), x2: x(q.p50), y1: mid - 8, y2: mid + 8, class: "strip-median" }));
+  const tick = (v, anchor) => svg.append(element("text", { x: x(v), y: height - 4, class: "chart-tick", "text-anchor": anchor },
+                                                 `${round(v)}`));
+  tick(q.p5, "middle"); tick(q.p95, "middle");
+  if (q.drop_day_power !== null && q.drop_day_power !== undefined) {
+    svg.append(element("circle", { cx: x(q.drop_day_power), cy: mid, r: 5, class: "strip-power" }));
+  }
+  if (q.cansat !== null && q.cansat !== undefined) {
+    svg.append(element("circle", { cx: x(q.cansat), cy: mid, r: 6, class: "strip-cansat" }));
+  }
+}
+
+// Land cover of a small area year by year: one column per year, stacked by class share.
+// years: [{year, shares: {name: 0..1 or null}}], classes: [{key, colour, label}]
+export function yearColumns(svg, years, classes) {
+  const width = svg.clientWidth || 300, height = svg.clientHeight || 90;
+  const pad = { left: 4, right: 4, top: 4, bottom: 18 };
+  svg.replaceChildren();
+  if (!years.length) return;
+  const y0 = years[0].year, y1 = years[years.length - 1].year;
+  const span = Math.max(y1 - y0, 1);
+  const step = (width - pad.left - pad.right) / (span + 1);
+  const x = year => pad.left + (year - y0) * step;
+  const h = height - pad.top - pad.bottom;
+  for (const entry of years) {
+    let top = pad.top;
+    const known = classes.some(c => entry.shares[c.key] !== null);
+    if (!known) continue;
+    for (const c of classes) {
+      const share = entry.shares[c.key] || 0;
+      if (share <= 0) continue;
+      svg.append(element("rect", { x: x(entry.year), y: top, width: Math.max(step - 1, 1), height: share * h,
+                                   fill: c.colour }));
+      top += share * h;
+    }
+  }
+  const ticks = [y0, ...[1990, 2000, 2010, 2020].filter(v => v > y0 + 5 && v < y1 - 5), y1];
+  ticks.forEach((v, i) => {
+    const edge = i === 0 ? "start" : i === ticks.length - 1 ? "end" : "middle";
+    const at = edge === "start" ? x(v) : edge === "end" ? x(v) + step : x(v) + step / 2;
+    svg.append(element("text", { x: at, y: height - 4, class: "chart-tick", "text-anchor": edge }, String(v)));
+  });
 }

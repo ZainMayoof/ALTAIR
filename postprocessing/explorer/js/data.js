@@ -112,12 +112,13 @@ export async function loadAll() {
   const root = dataRoot();
   const grid = await fetchJson(root, "explorer/grid.json");
   const layers = await fetchJson(root, "explorer/layers.json");
-  const [pixels, whatif, findings, manifest, flight, images, footprints, shorelines] =
+  const [pixels, whatif, findings, manifest, flight, images, footprints, shorelines, dropHistory] =
     await Promise.all([
       optionalJson(root, "explorer/pixels.json"), optionalJson(root, "explorer/whatif.json"),
       optionalJson(root, "explorer/findings.json"), optionalJson(root, "manifest.json"),
       optionalJson(root, "flight.json"), optionalJson(root, "images.json"),
       optionalJson(root, "footprints.geojson"), optionalJson(root, "shorelines.geojson"),
+      optionalJson(root, "explorer/drop_history.json"),
     ]);
   const csvNames = ["area_timeseries", "projection_shares", "thermal_class_summary",
     "thermal_transitions", "telemetry", "environment_windows", "environment_comparison",
@@ -129,5 +130,6 @@ export async function loadAll() {
   return {
     root, grid, layers, manifest, flight, images: images || [], footprints, shorelines,
     pixels: decodePixels(pixels), whatif: decodeWhatif(whatif), findings: findings || [], tables,
+    dropHistory,
   };
 }
