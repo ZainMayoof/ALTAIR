@@ -16,6 +16,7 @@ Three comparisons, none of which needs photos:
 Missing inputs give "not measured" with a reason, never a number.
 """
 
+import base64
 import json
 
 import numpy as np
@@ -299,7 +300,12 @@ def ground_history(config, run_id, maps):
     known = [y for y in years if y["shares"]["water"] is not None]
     first_land = next((y["year"] for y in known if y["shares"]["water"] < 0.5), None)
     was_sea = bool(known) and known[0]["shares"]["water"] >= 0.5
+    # For the map: how likely each 30 m pixel is as the landing spot, 0-255 (255 = most likely).
+    scaled = np.round(255 * weights / weights.max()).astype(np.uint8)
+    scaled[used & (scaled == 0)] = 1
     return {"status": "ok", "reason": None, "site": site, "area": area,
+            "weights_u8": base64.b64encode(scaled.tobytes()).decode("ascii"),
+            "shape": [int(grid.height), int(grid.width)],
             "pixels": int(used.sum()), "years": years, "heat_c": heat,
             "was_sea_first_year": was_sea, "first_mostly_land_year": first_land,
             "note": "Landsat 30 m land cover each August-October, weighted by how likely the "

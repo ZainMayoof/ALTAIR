@@ -5,6 +5,7 @@
 
 import { lineChart, rangeStrip, shareChart, yearColumns } from "./chart.js";
 import { CLASS_COLOURS } from "./note.js";
+import { NOT_MEASURED } from "./data.js";
 
 // ------------------------------------------------------------- small helpers
 
@@ -537,7 +538,8 @@ const drop = {
       focus = [Math.min(...lons) - padLon, Math.min(...lats) - padLat,
                Math.max(...lons) + padLon, Math.max(...lats) + padLat];
     }
-    return { left: base, lines, markers, labels: zones.map(z => z.label), focus };
+    const scene = { left: base, lines, markers, labels: zones.map(z => z.label), focus };
+    return { ...scene, ...landingView(app, base) };
   },
   side(app) {
     const { data } = app;
@@ -557,6 +559,16 @@ const drop = {
       : "This page will replay our CanSat's drop from the tower: release height, descent speed, sensor readings and photos. " +
         "The CanSat has no GPS, so where it lands is estimated from the wind model, not measured. " +
         `There is no drop yet, so it shows the ground test of ${day || "an earlier day"} to prove the pipeline works, and the rings show where the can may land.`));
+    if (data.dropHistory?.ground?.weights) {
+      out.push(el("p", { class: "quiet map-switch-label" }, "On the map, where it may land:"),
+        choice([["land", "Land cover"], ["heat", "Surface heat"], ["photo", "Photo only"]], app.state.dropView || "land",
+               value => { app.state.dropView = value; app.render(); }));
+      const view = app.state.dropView || "land";
+      if (view === "land") out.push(legend(findLayer(data, { group: "classes", year: latestClassYear(data) })));
+      if (view === "heat") out.push(legend(findLayer(data, { group: "heat", season: "aug_oct", epoch: "after" })));
+      if (view !== "photo") out.push(el("p", { class: "quiet" },
+        "Only the area where the wind model puts the landing is painted; more solid colour means more likely. Drag the line on the map to swap then and now."));
+    }
     const later = [];   // charts drawn once the column has its size
     out.push(...descentNote(data));
     const telemetry = data.tables.telemetry || [];
@@ -794,6 +806,86 @@ function showPhoto(figure, images, when, root) {
 }
 
 // ------------------------------------------------------------- the drop against history
+
+// The landing area painted on the photo: each 30 m pixel coloured by its land cover or
+// surface heat, more solid where the wind model puts more landings. Then | now swipe.
+const landingCache = new Map();
+
+function epochYear(data, epoch) {
+  const years = data.pixels?.years || [];
+  const [, end] = (data.grid.epochs || {})[epoch] || [];
+  const inside = years.filter(y => end == null || y <= end);
+  return epoch === "after" ? years[years.length - 1] : inside[inside.length - 1];
+}
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function landingCanvas(data, key, colourOf) {
+  if (landingCache.has(key)) return landingCache.get(key);
+  const { width, height } = data.grid;
+  const weights = data.dropHistory.ground.weights;
+  const canvas = document.createElement("canvas");
+  canvas.width = width; canvas.height = height;
+  const context = canvas.getContext("2d");
+  const image = context.createImageData(width, height);
+  for (let i = 0; i < width * height; i++) {
+    const w = weights[i];
+    if (!w) continue;
+    const rgb = colourOf(i);
+    if (!rgb) continue;
+    image.data.set([...rgb, Math.round(255 * (0.35 + 0.65 * w / 255))], i * 4);
+  }
+  context.putImageData(image, 0, 0);
+  const layer = { image: canvas, bounds_lonlat: data.grid.bounds_lonlat };
+  landingCache.set(key, layer);
+  return layer;
+}
+
+function landingView(app, photo) {
+  const { data } = app;
+  const g = data.dropHistory?.ground;
+  const view = app.state.dropView || "land";
+  if (!g?.weights || !data.pixels || view === "photo") return {};
+  const size = data.grid.width * data.grid.height;
+  if (view === "land") {
+    const classesAt = year => {
+      const k = data.pixels.years.indexOf(year);
+      return k < 0 ? null : landingCanvas(data, `land-${year}`, i => {
+        const value = data.pixels.classes[k * size + i];
+        return value ? hexToRgb(CLASS_COLOURS[value]) : null;
+      });
+    };
+    const then = epochYear(data, "before"), now = epochYear(data, "after");
+    const first = g.years[0], last = g.years[g.years.length - 1];
+    const top = Object.entries(last.shares).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1])[0];
+    const story = g.was_sea_first_year && g.first_mostly_land_year
+      ? `Sea in ${first.year}, mostly land from ${g.first_mostly_land_year}` : `Land cover ${first.year}–${last.year}`;
+    return { left: classesAt(then), right: classesAt(now), leftBase: photo, rightBase: photo, alpha: 1,
+             swipe: { left: String(then), right: String(now) },
+             caption: { title: "Where the CanSat may land: what the ground was, and is",
+                        detail: `${story} · ${last.year}: largest share ${CLASS_KEYS[top[0]]} ${Math.round(top[1] * 100)}%` } };
+  }
+  const heatLayer = findLayer(data, { group: "heat", season: "aug_oct", epoch: "after" });
+  const legendInfo = heatLayer?.legend;
+  if (!legendInfo) return {};
+  const colours = legendInfo.colours.map(hexToRgb);
+  const heatAt = key => landingCanvas(data, `heat-${key}`, i => {
+    const values = data.pixels.lst[key];
+    if (!values || values[i] === NOT_MEASURED) return null;
+    const t = Math.min(Math.max((values[i] / 100 - legendInfo.min) / (legendInfo.max - legendInfo.min), 0), 1);
+    return colours[Math.round(t * (colours.length - 1))];
+  });
+  const h = g.heat_c || {}, epochs = data.grid.epochs || {};
+  const change = h.aug_oct_before != null && h.aug_oct_after != null ? h.aug_oct_after - h.aug_oct_before : null;
+  return { left: heatAt("aug_oct_before"), right: heatAt("aug_oct_after"), leftBase: photo, rightBase: photo, alpha: 1,
+           swipe: { left: (epochs.before || []).join("–"), right: (epochs.after || []).join("–") },
+           caption: { title: "Where the CanSat may land: ground surface, Aug–Oct about 10:30",
+                      detail: `${show(h.aug_oct_before, "°C")} → ${show(h.aug_oct_after, "°C")}` +
+                              (change == null ? "" : ` (${signed(change, "°C")})`) + " · surface, not air" } };
+}
 
 function circle(lat, lon, radius) {
   const perDegree = 111320, cosLat = Math.cos(lat * Math.PI / 180);

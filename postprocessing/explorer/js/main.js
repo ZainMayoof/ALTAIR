@@ -138,6 +138,9 @@ async function start() {
   wireFileDrop();
   const asked = new URLSearchParams(location.search).get("mode");
   if (asked && MODES.some(m => m.id === asked)) app.state.mode = asked;
+  // ?dropview=land|heat|photo picks what The drop paints where the CanSat may land
+  const dropView = new URLSearchParams(location.search).get("dropview");
+  if (["land", "heat", "photo"].includes(dropView)) app.state.dropView = dropView;
   const year = Number(new URLSearchParams(location.search).get("year"));
   // Open on the "then" period so the swipe between then and now is the first thing seen.
   const then = data.grid.epochs && data.grid.epochs.before;

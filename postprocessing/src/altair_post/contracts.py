@@ -101,7 +101,7 @@ TRANSITION_CODES = {0: "none or unknown", 1: "stable water", 2: "stable land",
                     5: "water to vegetation", 6: "land to water"}
 NOT_MEASURED_I16 = -32768
 # Files that hold only numbers as base64 arrays (skipped by the email check)
-BASE64_FILES = ["explorer/pixels.json", "explorer/whatif.json"]
+BASE64_FILES = ["explorer/pixels.json", "explorer/whatif.json", "explorer/drop_history.json"]
 JSON_KEYS.update({
     "explorer/grid.json": ["crs", "resolution_m", "width", "height", "bounds_utm",
                            "bounds_lonlat", "epochs", "control_aoi", "aoi_name"],

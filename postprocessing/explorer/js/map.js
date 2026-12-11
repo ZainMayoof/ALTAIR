@@ -277,7 +277,9 @@ export class MapView {
   drawCaption({ title, detail }) {
     const a = this.toScreen(0, 0), b = this.toScreen(this.grid.width, 0);
     const x = (Math.max(a.x, 0) + Math.min(b.x, this.width)) / 2;
-    const y = Math.max(a.y - 34, 18);
+    // Above the map frame; when zoomed in (frame off screen), at the foot of the view instead,
+    // so it does not sit on the swipe labels.
+    const y = a.y - 34 >= 18 ? a.y - 34 : this.height - 52;
     this.haloText(title, x, y, { size: 15, colour: INK, align: "center", weight: 700 });
     if (detail) this.haloText(detail, x, y + 17, { size: 12, colour: "#586378", align: "center", weight: 500 });
   }

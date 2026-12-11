@@ -75,6 +75,11 @@ export function decode(base64, Type) {
 
 export const NOT_MEASURED = -32768;
 
+function decodeDropHistory(raw) {
+  if (raw && raw.ground && raw.ground.weights_u8) raw.ground.weights = decode(raw.ground.weights_u8, Uint8Array);
+  return raw;
+}
+
 function decodePixels(raw) {
   if (!raw) return null;
   const lst = {};
@@ -130,6 +135,6 @@ export async function loadAll() {
   return {
     root, grid, layers, manifest, flight, images: images || [], footprints, shorelines,
     pixels: decodePixels(pixels), whatif: decodeWhatif(whatif), findings: findings || [], tables,
-    dropHistory,
+    dropHistory: decodeDropHistory(dropHistory),
   };
 }
