@@ -1,3 +1,13 @@
+## Current software
+
+- [Mission Control GUI](Altair_Mission_Control/README.md)
+- [Flight v1.2](Altair_Flight_v1.2): Nano, ESP32-CAM and ground station sketches with their accompanying Protocol.h files.
+- [Previous Arduino code and setup](https://github.com/ZainMayoof/ALTAIR/tree/legacy) are preserved on `legacy`.
+
+The flight sources are uploaded as supplied. Their existing offline checks currently pass 6/8: the three Protocol.h files differ, and source checks expect disabled RF transmission while the supplied Nano/ground headers enable it. Hardware validation is still required.
+
+The project overview below describes the previous code and hardware setup; consult `legacy` for its referenced sketches.
+
 <p align="center">
   <img src=".github/altair-logo.png" alt="ALTAIR team logo" width="240">
 </p>
@@ -22,17 +32,12 @@ The proposed imaging payload includes a visible-light camera, MLX90640 thermal s
 
 ### Exploded view
 
-<p align="center">
-  <img src="Images/exploded-view.png" alt="ALTAIR exploded view showing the enclosure, three PCB layers, battery and proposed imaging payload" width="560">
-</p>
-
-The illustration shows the Nano-based assembly and proposed imaging payload. It is a design view, not evidence of completed integration. CAD and STL files will be added later.
+<img width="590" height="884" alt="image" src="https://github.com/user-attachments/assets/ad4c0650-894a-4456-ab12-cf21e7728177" />
 
 ### Wiring diagram
 
-![ALTAIR wiring diagram, including proposed imaging and thermal connections](Images/wiring-diagram.png)
+<img width="1186" height="881" alt="image" src="https://github.com/user-attachments/assets/5d97b528-8c68-4a21-9989-e6a0eb93dfd2" />
 
-The imaging connections and shared power supply are proposals. Review the power and interface notes below before using this diagram for assembly.
 
 ### Nano pin assignments
 
@@ -52,7 +57,6 @@ The imaging connections and shared power supply are proposals. Review the power 
 | VIN | Switched 9 V input in the base kit |
 | GND | Common ground |
 
-The flight sketch selects radio pins D10/D9/D2 explicitly. The ground-station sketch uses the LoRa library defaults for those pins; confirm that the receiver PCB matches. D0/D1 are used by USB serial. Their connection to the imaging payload is not implemented.
 
 ### Power and interface notes
 
@@ -67,12 +71,12 @@ The flight sketch selects radio pins D10/D9/D2 explicitly. The ground-station sk
 
 | File | Purpose |
 | --- | --- |
-| [CANSAT.ino](Code/CANSAT.ino) | Flight sensor readings, startup motion calibration and LoRa telemetry |
-| [GROUND_STATION.ino](Code/GROUND_STATION.ino) | Receives LoRa packets and forwards them unchanged to USB serial |
-| [Dht11.ino](Code/Tests/Dht11.ino) | DHT11 temperature and humidity check on D6 |
-| [TEST_IMU.ino](Code/Tests/TEST_IMU.ino) | MPU device identification and raw motion readings |
-| [TEST_LoRaReceiver.ino](Code/Tests/TEST_LoRaReceiver.ino) | Radio reception check with human-readable output and RSSI |
-| [TEST_sensors_wired.ino](Code/Tests/TEST_sensors_wired.ino) | Direct USB test: connect the CanSat's Nano to a laptop and read all sensors without a ground receiver |
+| [CANSAT.ino](https://github.com/ZainMayoof/ALTAIR/blob/legacy/Code/CANSAT.ino) | Flight sensor readings, startup motion calibration and LoRa telemetry |
+| [GROUND_STATION.ino](https://github.com/ZainMayoof/ALTAIR/blob/legacy/Code/GROUND_STATION.ino) | Receives LoRa packets and forwards them unchanged to USB serial |
+| [Dht11.ino](https://github.com/ZainMayoof/ALTAIR/blob/legacy/Code/Tests/Dht11.ino) | DHT11 temperature and humidity check on D6 |
+| [TEST_IMU.ino](https://github.com/ZainMayoof/ALTAIR/blob/legacy/Code/Tests/TEST_IMU.ino) | MPU device identification and raw motion readings |
+| [TEST_LoRaReceiver.ino](https://github.com/ZainMayoof/ALTAIR/blob/legacy/Code/Tests/TEST_LoRaReceiver.ino) | Radio reception check with human-readable output and RSSI |
+| [TEST_sensors_wired.ino](https://github.com/ZainMayoof/ALTAIR/blob/legacy/Code/Tests/TEST_sensors_wired.ino) | Direct USB test: connect the CanSat's Nano to a laptop and read all sensors without a ground receiver |
 
 The direct USB test prints a two-second sensor record with relative altitude and GPS freshness status. It does not use LoRa. Its CSV layout differs from flight telemetry. The radio diagnostic adds labels and RSSI, so use `GROUND_STATION.ino` for the dashboard feed.
 
@@ -102,10 +106,8 @@ Install the available libraries through Arduino Library Manager. For MPU6050 and
 
 ### Mission Control
 
-Connect the ground station with a USB data cable, close Arduino Serial Monitor, then open the team's Hexstar dashboard in Chrome or Edge. Sign in, enter the team's mission key and select the receiver's CH340 serial port. Use **View frame** to inspect a packet. The dashboard address and access credentials are not stored here.
-
-Keep the receiver laptop online and awake with the dashboard tab open. The supplied Mission Control guide describes session termination after roughly ten seconds of connection loss and a 14-day retention period. Record the session code and export CSV/ZIP promptly after the run. Live dashboard compatibility has not been verified in this repository update.
-
+- custom ALTAIR MC dashboard
+  
 ## Telemetry
 
 The ground receiver forwards a comma-separated packet at 9600 baud:
@@ -122,16 +124,6 @@ The ground receiver forwards a comma-separated packet at 9600 baud:
 | 13 | Nano supply rail | V |
 | 14 | CanSat ID | fixed value `9` |
 
-The flight board's USB stream contains fields 1-13 and a startup message; the ID is appended only over LoRa. Coordinates have six decimal places, the other measured fields have two.
-
-- GPS starts at zero, then holds its last valid position without a freshness flag. A plausible coordinate does not prove a current fix.
-- Missing BMP or DHT data can appear as `nan`. An unavailable IMU leaves motion at zero, indistinguishable from rest in this packet.
-- Startup calibration subtracts all six IMU offsets. Acceleration approaches zero in the calibration pose; this is not orientation-independent gravity compensation. The guide's raw 1 g at rest description does not apply to this processed flight output. The code accepts IDs 0x68 and 0x70; that alone does not prove driver compatibility.
-- Altitude uses the standard sea-level pressure reference. Record the launch-site reading and subtract it for relative height. The direct USB diagnostic calculates its own relative altitude instead.
-- Supply voltage estimates the Nano rail from an assumed internal reference. It is not the 9 V battery terminal voltage or a calibrated battery charge percentage.
-- Sampling is nominally once per second; sensor reads and blocking transmission affect timing. There is no packet timestamp, sequence number or command parser. Ground firmware does not append RSSI/SNR despite those displays appearing in the dashboard guide.
-
-The sketches explicitly set **433 MHz**. Other settings rely on the installed LoRa library defaults, described in the kit manual as SF7, 125 kHz bandwidth, coding rate 4/5, sync word 0x12, explicit headers, eight-symbol preamble, CRC off and 17 dBm transmit power. Verify matching settings at both ends and the permitted settings for the event.
 
 ## Post-processing
 
@@ -159,15 +151,7 @@ The planned analysis focuses on Bahrain Bay: compare historical land and water b
 | [Landsat Collection 2](https://www.usgs.gov/landsat-missions/landsat-collection-2) and [surface temperature](https://www.usgs.gov/landsat-missions/landsat-collection-2-surface-temperature) | Historical land-cover comparison and surface-temperature context | Check cloud/quality masks and comparable dates; surface temperature is not ambient air temperature |
 | [Copernicus Sentinel-2](https://sentiwiki.copernicus.eu/web/s2-mission) | Optical detail for land/water and surface-cover mapping | Optical multispectral observations, not a thermal temperature sensor |
 | [NASA POWER](https://power.larc.nasa.gov/) | Regional meteorological and solar context | Regional context does not replace local ground or CanSat measurements |
-| ALTAIR telemetry and proposed imagery | Local observations during a descent | No collected dataset or validated imaging output is included in this repository |
 
-These are candidate sources, not a claim that data have already been downloaded or analysed. Record scene IDs, acquisition dates, coverage, processing choices and source attribution when assembling the study. Compare like-for-like conditions and report classification accuracy and measurement limitations.
-
-## Current status
-
-The Nano telemetry code, ground receiver and four checks are included. Their source has been reviewed against the supplied manuals. Test sketches are tools, not evidence that hardware tests have passed. No bench logs or flight results were supplied, and compilation, uploads, radio range and live dashboard operation have not been verified here.
-
-The imaging and thermal payload remains proposed. ESP32 firmware is intentionally excluded from this version. CAD/STL files and measured results will be added when ready.
 
 ## Team
 
