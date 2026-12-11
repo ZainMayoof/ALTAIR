@@ -348,6 +348,8 @@ def label_tool(run_id, file, config, prefill=False):
 
     With prefill, patches show a pale suggestion from the satellite map; press c to accept it.
     """
+    from .images import require_images
+    require_images(run_id, config)
     import matplotlib
     from .plotting import use_interactive_backend
     use_interactive_backend()

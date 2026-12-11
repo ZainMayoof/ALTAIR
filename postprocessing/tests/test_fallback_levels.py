@@ -1,5 +1,6 @@
 """Drop-day fallback levels, on SYNTHETIC runs built from the main-branch Mission Control export.
 
+A: telemetry and SD camera photos (with the camera's metadata.csv and a clock photo).
 B: telemetry and radio thumbnails only. C: telemetry with humidity, no images or thumbnails.
 D: as C with the DHT11 reading nan throughout. E: no telemetry at all, only the flight log
 and a ground transect. Every level must run end to end and say "not measured" where data is
@@ -11,6 +12,8 @@ import json
 import zipfile
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pandas as pd
 import pytest
 import yaml
@@ -44,7 +47,26 @@ def level_zip(level):
     return out.getvalue()
 
 
+def sd_photos():
+    """SYNTHETIC SD camera files: three textured photos, the camera's metadata.csv, a flight log
+    whose clock photo (IMG_0001, camera clock 5000 ms) showed 05:10:05 UTC."""
+    rng = np.random.default_rng(1)
+    files, rows = [], []
+    for number, ms in [(1, 5000), (2, 112000), (3, 114000)]:
+        picture = rng.integers(0, 255, (240, 320, 3), dtype=np.uint8)
+        name = f"IMG_{number:04d}.jpg"
+        files.append(("image", name, cv2.imencode(".jpg", picture)[1].tobytes()))
+        rows.append(f"{name},{ms},{ms},1000,auto")
+    log = "filename,boot_ms,mission_ms,size_bytes,mode\n" + "\n".join(rows) + "\n"
+    flight_log = yaml.safe_dump({"camera_sync": {"file": "IMG_0001.jpg", "utc": "2026-12-10T05:10:05Z",
+                                                 "uncertainty_s": 1}})
+    return [*files, ("camera_log", "metadata.csv", log.encode()),
+            ("flight_log", "flight_log.yaml", flight_log.encode())]
+
+
 def uploads(level):
+    if level == "A":
+        return [("mission_zip", "export.zip", level_zip("A")), *sd_photos()]
     if level == "E":
         log = yaml.safe_dump({"build": "B", "notes": "SYNTHETIC level E"}).encode()
         return [("flight_log", "flight_log.yaml", log), ("transect", "transect.csv", TRANSECT.encode())]
@@ -61,7 +83,7 @@ def runs(tmp_path_factory):
     config["paths"] = {name: base / name for name in config["paths"]}
     config["paths"]["runs"].mkdir()
     done = {}
-    for level in "BCDE":
+    for level in "ABCDE":
         run_id = f"LEVEL-{level}"
         intake.save_run(run_id, uploads(level), config)
         ok, log = intake.process_run(run_id, config)
@@ -71,11 +93,13 @@ def runs(tmp_path_factory):
                        "manifest": json.loads((dashboard / "manifest.json").read_text()),
                        "images": json.loads((dashboard / "images.json").read_text())
                        if (dashboard / "images.json").exists() else [],
-                       "flight": json.loads((dashboard / "flight.json").read_text())}
+                       "flight": json.loads((dashboard / "flight.json").read_text()),
+                       "findings": (dashboard / "explorer" / "findings.json").read_text()
+                       if (dashboard / "explorer" / "findings.json").exists() else None}
     return config, done
 
 
-@pytest.mark.parametrize("level", list("BCDE"))
+@pytest.mark.parametrize("level", list("ABCDE"))
 def test_every_level_runs_end_to_end(runs, level):
     _, done = runs
     found = done[level]
@@ -83,7 +107,7 @@ def test_every_level_runs_end_to_end(runs, level):
     assert "Traceback" not in found["log"]
 
 
-@pytest.mark.parametrize("level", list("BCDE"))
+@pytest.mark.parametrize("level", list("ABCDE"))
 def test_scorecard_lists_every_criterion_with_a_reason_when_missing(runs, level):
     card = runs[1][level]["scorecard"]
     assert list(card.columns) == CSV_COLUMNS["scorecard.csv"]
@@ -93,10 +117,34 @@ def test_scorecard_lists_every_criterion_with_a_reason_when_missing(runs, level)
 
 
 @pytest.mark.parametrize("level", list("BCDE"))
-def test_satellite_result_is_the_same_at_every_level(runs, level):
+def test_satellite_result_is_the_same_as_level_a(runs, level):
     card = runs[1][level]["scorecard"].set_index("id")
-    first = runs[1]["B"]["scorecard"].set_index("id")
+    first = runs[1]["A"]["scorecard"].set_index("id")
     assert card.loc["S7"].fillna("").equals(first.loc["S7"].fillna(""))
+    # The Evidence findings exist only where satellite outputs do; then they must match too,
+    # apart from the CanSat finding (h2), which depends on the drop photos.
+    found, base = runs[1][level]["findings"], runs[1]["A"]["findings"]
+    if found is not None and base is not None:
+        strip = lambda text: [f for f in json.loads(text) if f["id"] != "h2_cansat"]  # noqa: E731
+        assert strip(found) == strip(base)
+
+
+def test_level_a_photos_get_utc_times_and_heights(runs):
+    config, done = runs
+    index = pd.read_csv(config["paths"]["tables"] / "LEVEL-A" / "image_index.csv").set_index("file")
+    assert (index["time_source"] == "camera log + clock photo").all()
+    assert index.loc["IMG_0002.jpg", "height_m"] == pytest.approx(86, abs=6)  # SYNTHETIC: 112 s, 86 m
+    assert len(done["A"]["images"]) == 3
+
+
+@pytest.mark.parametrize("tool", ["label", "gcp"])
+def test_hand_tools_skip_cleanly_without_images(runs, tool):
+    from altair_post.georef import click_points
+    from altair_post.surfaces import label_tool
+    config, _ = runs
+    run = label_tool if tool == "label" else click_points
+    with pytest.raises(FileNotFoundError, match="not measured: no images"):
+        run("LEVEL-C", "IMG_0001.jpg", config)
 
 
 def test_level_b_thumbnails_get_heights_from_the_camera_counter(runs):

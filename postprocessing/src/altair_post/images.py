@@ -26,6 +26,13 @@ def list_images(folder, config):
                   and not p.name.startswith("."))
 
 
+def require_images(run_id, config):
+    """Stop a hand tool before it opens a window when the run has no camera photos."""
+    folder = config["paths"]["runs"] / run_id / config["ingest"]["images_dir"]
+    if not list_images(folder, config):
+        raise FileNotFoundError(f"not measured: no images in run {run_id} (nothing to label or georeference)")
+
+
 def from_sd_log(path, table, info, config):
     """Time of the first onboard-log row whose image counter reached this image."""
     found = re.search(config["images"]["number_pattern"], path.stem)
